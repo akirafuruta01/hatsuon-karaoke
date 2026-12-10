@@ -1,0 +1,855 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+</head>
+<body>
+<title>発音カラオケ</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rubik:ital,wght@0,700;0,800;1,800&family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap">
+<style>
+/* Layout: a scoring-monitor screen in one narrow column. Turn = lyric telop + syllable guide bars; result = big precision total, six-axis radar, analysis comment. Single committed dark look (a karaoke monitor). */
+:root{
+  --bg:#060a1c;        /* monitor bezel */
+  --screen:#0a1330;    /* screen glass */
+  --grid:#16224d;      /* scan grid */
+  --line:#26356e;
+  --fg:#eef3ff;
+  --muted:#8e9acc;
+  --cyan:#36e2ff;      /* guide / matched */
+  --magenta:#ff3d8b;   /* miss / accent */
+  --yellow:#ffe14d;    /* score digits */
+  --green:#6dff8e;
+  --f-digit:"Orbitron","Rubik",ui-monospace,monospace;
+  --f-word:"Rubik","Arial Black",system-ui,sans-serif;
+  --f-body:"Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",system-ui,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  background:var(--bg);
+  background-image:
+    linear-gradient(var(--grid) 1px,transparent 1px),
+    linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:100% 28px,28px 100%;
+  background-attachment:fixed;
+  color:var(--fg);font-family:var(--f-body);font-size:16px;line-height:1.6;
+  padding-left:max(16px, env(safe-area-inset-left, 0px));
+  padding-right:max(16px, env(safe-area-inset-right, 0px));
+  padding-block:16px 40px;
+}
+.app{max-width:540px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+h1,h2,h3{text-wrap:balance;margin:0}
+button{font-family:inherit;cursor:pointer;color:inherit}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--yellow);outline-offset:2px}
+.mono{font-family:var(--f-digit);letter-spacing:.08em}
+
+/* top bar */
+.bar{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:2px solid var(--cyan);padding-bottom:8px}
+.logo{display:flex;align-items:baseline;gap:10px;min-width:0}
+.logo b{font-family:var(--f-body);font-weight:900;font-size:22px;letter-spacing:.04em;white-space:nowrap}
+.logo span{font-family:var(--f-digit);font-size:10px;letter-spacing:.25em;color:var(--cyan);white-space:nowrap}
+@media (max-width:440px){.logo span{display:none}}
+.tag{font-family:var(--f-digit);font-size:11px;letter-spacing:.12em;color:var(--bg);background:var(--cyan);padding:2px 8px;border-radius:3px;white-space:nowrap}
+
+.panel{background:color-mix(in srgb,var(--screen) 92%,transparent);border:1px solid var(--line);border-radius:6px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.panel-h{display:flex;align-items:center;gap:8px;font-family:var(--f-digit);font-size:11px;letter-spacing:.2em;color:var(--cyan)}
+.panel-h::before{content:"";width:8px;height:8px;background:var(--cyan)}
+.panel-h em{font-style:normal;font-family:var(--f-body);letter-spacing:.06em;color:var(--muted);font-size:12px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.seg.two{grid-template-columns:1fr 1fr}
+.opt{background:transparent;border:1px solid var(--line);border-radius:4px;padding:10px 8px;text-align:center;font-weight:700;font-size:15px;line-height:1.3;min-width:0}
+.opt span{display:block;font-weight:400;font-size:12px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
+.opt[aria-pressed="true"]{border-color:var(--yellow);background:color-mix(in srgb,var(--yellow) 14%,transparent);box-shadow:inset 0 0 0 1px var(--yellow)}
+.lists{display:flex;flex-direction:column;gap:6px}
+.li{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:stretch}
+.li .opt{text-align:left;padding:10px 12px}
+.li .opt span{display:inline;margin:0 0 0 8px}
+.edit{background:transparent;border:1px solid var(--line);border-radius:4px;padding:0 12px;font-size:13px;color:var(--muted)}
+.players{display:flex;flex-direction:column;gap:8px}
+.pl{display:flex;gap:8px;align-items:center}
+.pl .num{font-family:var(--f-digit);color:var(--yellow);width:26px;text-align:center}
+input,textarea{background:var(--bg);border:1px solid var(--line);color:var(--fg);border-radius:4px;padding:10px 12px;font-size:16px;font-family:inherit;width:100%;min-width:0}
+textarea{min-height:220px;line-height:1.7;font-family:var(--f-body);resize:vertical}
+.pl input{flex:1}
+.x{background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:4px;width:42px;height:42px;font-size:18px;flex:none}
+.ghost{background:transparent;border:1px dashed var(--line);color:var(--muted);border-radius:4px;padding:10px;font-weight:700}
+.go{font-family:var(--f-body);font-weight:900;font-size:19px;letter-spacing:.06em;border:none;border-radius:6px;padding:15px;color:var(--bg);
+  background:var(--yellow);box-shadow:0 4px 0 #a88d10}
+.go:active{transform:translateY(2px);box-shadow:0 2px 0 #a88d10}
+.go:disabled{background:var(--line);color:var(--muted);box-shadow:none;cursor:not-allowed}
+.sub{background:transparent;border:1px solid var(--line);border-radius:6px;padding:12px 14px;font-weight:700;font-size:15px}
+.danger{color:var(--magenta);border-color:color-mix(in srgb,var(--magenta) 50%,var(--line))}
+.note{font-size:13px;color:var(--muted);line-height:1.7;margin:0}
+.warn{font-size:13px;line-height:1.6;color:#ffe9b0;background:#2c2310;border:1px solid #5d4a1a;border-radius:4px;padding:10px 12px;margin:0}
+.two-btn{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+
+/* turn: telop */
+.who{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.who b{font-weight:900;font-size:20px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who b i{font-style:normal;color:var(--yellow)}
+.who .mono{font-size:12px;color:var(--muted);white-space:nowrap}
+.telop{background:var(--screen);border:1px solid var(--line);border-radius:6px;padding:20px 14px 16px;text-align:center;position:relative;overflow:hidden}
+.telop::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.03) 0 1px,transparent 1px 3px);pointer-events:none}
+.word{font-family:var(--f-word);font-weight:800;font-size:clamp(32px,10.5vw,52px);line-height:1.15;letter-spacing:.01em;overflow-wrap:anywhere;
+  color:var(--fg);-webkit-text-stroke:0;text-shadow:3px 3px 0 #1d2a66}
+.word.phrase{font-size:clamp(26px,7.5vw,40px)}
+.word .ok{color:var(--cyan)}
+.word .ng{color:var(--magenta);text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:6px}
+.meaning{margin-top:4px;color:var(--muted);font-size:15px}
+.bars{display:flex;justify-content:center;align-items:flex-end;gap:6px;margin-top:16px;height:44px}
+.bars div{flex:0 1 64px;min-width:28px;display:flex;flex-direction:column;align-items:center;gap:3px}
+.bars i{display:block;width:100%;height:12px;border-radius:2px;background:color-mix(in srgb,var(--cyan) 35%,transparent);border:1px solid var(--cyan)}
+.bars .st i{height:24px;background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+.bars small{font-family:var(--f-digit);font-size:10px;letter-spacing:.04em;color:var(--muted);white-space:nowrap}
+.bars .st small{color:var(--cyan)}
+.tip{margin-top:10px;font-size:13px;color:#ffc6dc}
+.heard{min-height:30px;text-align:center;font-family:var(--f-word);font-size:20px;color:var(--cyan);overflow-wrap:anywhere}
+.heard.dim{font-family:var(--f-body);color:var(--muted);font-size:14px}
+.mic{width:100%;display:flex;align-items:center;justify-content:center;gap:10px}
+.mic .dot{width:12px;height:12px;border-radius:50%;background:var(--bg)}
+.mic.on{background:var(--magenta);color:#fff;box-shadow:0 4px 0 #8f1c4c,0 0 26px color-mix(in srgb,var(--magenta) 60%,transparent)}
+.mic.on .dot{background:#fff;animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.2}}
+.typed{display:flex;gap:8px}
+.typed .sub{flex:none}
+
+/* mission board + scores */
+.board{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.slot{border:1px dashed var(--line);border-radius:4px;padding:10px 6px;text-align:center;min-height:80px;display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0}
+.slot .band{font-family:var(--f-digit);font-weight:700;font-size:20px;color:var(--muted)}
+.slot .band small{font-family:var(--f-body);font-size:11px}
+.slot .by{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.slot.filled{border-style:solid;border-color:var(--yellow);background:color-mix(in srgb,var(--yellow) 12%,transparent)}
+.slot.filled .band{color:var(--yellow)}
+.slot.filled .by{color:var(--fg)}
+.slot.pop{animation:pop .5s}
+@keyframes pop{40%{transform:scale(1.1)}}
+.scores{display:flex;flex-direction:column;gap:6px}
+.sc{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:4px 10px;padding:8px 12px;border-radius:4px;border:1px solid var(--line)}
+.sc .rk{font-family:var(--f-digit);color:var(--yellow);text-align:center}
+.sc .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+.sc .pt{font-family:var(--f-digit);font-variant-numeric:tabular-nums;font-size:16px}
+.sc.now{border-color:var(--cyan);box-shadow:inset 0 0 0 1px var(--cyan)}
+.sc .hist{grid-column:2/4;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+
+/* result */
+.total{text-align:center;padding:18px 10px 12px;background:var(--screen);border:1px solid var(--line);border-radius:6px;position:relative;overflow:hidden}
+.total .lbl{font-family:var(--f-digit);font-size:12px;letter-spacing:.35em;color:var(--cyan)}
+.total .who2{font-size:13px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
+.digits{font-family:var(--f-digit);font-weight:900;font-variant-numeric:tabular-nums;line-height:1;color:var(--yellow);margin-top:6px;white-space:nowrap;
+  text-shadow:0 0 14px color-mix(in srgb,var(--yellow) 55%,transparent)}
+.digits .i{font-size:clamp(72px,24vw,116px)}
+.digits .d{font-size:clamp(32px,10vw,50px)}
+.digits .u{font-family:var(--f-body);font-size:clamp(18px,5vw,24px);margin-left:4px;color:var(--fg);text-shadow:none}
+.digits.spin{color:#fff6c2}
+.grade{font-family:var(--f-digit);font-weight:900;font-size:clamp(22px,7vw,32px);letter-spacing:.14em;min-height:1.4em;margin-top:6px}
+.grade.in{animation:slam .45s cubic-bezier(.2,1.6,.4,1)}
+@keyframes slam{from{transform:scale(2.2);opacity:0}to{transform:scale(1);opacity:1}}
+.g-top{color:var(--magenta);text-shadow:0 0 12px var(--magenta)}
+.g-mid{color:var(--cyan);text-shadow:0 0 10px var(--cyan)}
+.g-low{color:var(--green)}
+.g-try{color:var(--muted)}
+.analysis{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:12px;align-items:center}
+@media (max-width:460px){.analysis{grid-template-columns:1fr}}
+.radar{width:100%;max-width:280px;margin:0 auto;display:block}
+.radar .poly{transform-origin:0 0;transform:scale(0);transition:transform .8s cubic-bezier(.2,1.2,.4,1)}
+.radar.show .poly{transform:scale(1)}
+.items{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none}
+.items li{display:grid;grid-template-columns:6.8em minmax(0,1fr) 2.6em;align-items:center;gap:8px;font-size:13px}
+.items .meter{height:8px;background:var(--grid);border-radius:1px;overflow:hidden}
+.items .meter b{display:block;height:100%;background:var(--cyan);width:0;transition:width .8s ease-out}
+.items .meter b.lo{background:var(--magenta)}
+.items .v{font-family:var(--f-digit);font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
+.comment{border-left:3px solid var(--yellow);padding:8px 12px;background:color-mix(in srgb,var(--yellow) 7%,transparent);font-size:14px;line-height:1.7}
+.comment b{color:var(--yellow)}
+.heardrow{font-size:14px;color:var(--muted);text-align:center}
+.heardrow b{font-family:var(--f-word);color:var(--fg);font-size:17px;overflow-wrap:anywhere}
+.mission-msg{font-weight:900;color:var(--yellow);text-align:center;min-height:1.5em}
+canvas#confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:50}
+.final{font-family:var(--f-digit);font-weight:900;font-size:clamp(26px,8vw,38px);letter-spacing:.08em;text-align:center;line-height:1.2}
+.final.win{color:var(--yellow);text-shadow:0 0 18px color-mix(in srgb,var(--yellow) 60%,transparent)}
+.final.lose{color:var(--muted)}
+
+/* list editor */
+.preview{display:flex;flex-direction:column;gap:2px;max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:4px;padding:6px 10px}
+.preview div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;font-size:14px;padding:3px 0;border-bottom:1px solid var(--grid)}
+.preview div:last-child{border-bottom:none}
+.preview b{font-family:var(--f-word);font-weight:700;overflow-wrap:anywhere}
+.preview span{color:var(--muted);overflow-wrap:anywhere}
+.err{color:var(--magenta);font-size:13px}
+.copy-done{font-size:13px;color:var(--green);min-height:1.4em}
+
+/* ゾロ目 */
+.zoro-banner{font-family:var(--f-body);font-weight:900;font-size:clamp(24px,8vw,36px);letter-spacing:.06em;margin-top:2px;
+  background:linear-gradient(90deg,var(--magenta),var(--yellow),var(--cyan),var(--green),var(--magenta));background-size:200% 100%;
+  -webkit-background-clip:text;background-clip:text;color:transparent;animation:rainbow 1.2s linear infinite}
+@keyframes rainbow{to{background-position:200% 0}}
+.digits .z{color:var(--magenta);text-shadow:0 0 16px var(--magenta),0 0 36px var(--magenta);display:inline-block;animation:zjump .5s ease-in-out infinite alternate}
+@keyframes zjump{to{transform:translateY(-8%) scale(1.06)}}
+.total.zoro{border-color:var(--magenta);animation:flash .3s steps(2) 8}
+@keyframes flash{50%{background:color-mix(in srgb,var(--magenta) 30%,var(--screen))}}
+.star{color:var(--magenta);font-weight:900}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+</style>
+
+<canvas id="confetti" aria-hidden="true"></canvas>
+<main class="app" id="app" aria-live="polite"></main>
+
+<script>
+"use strict";
+/* ================= built-in word lists (高2向けサンプル) =================
+   [英語, 意味, 発音ヒント(大文字=強く読む), ワンポイント] */
+const BUILTIN = {
+  basic: {name:"サンプル：基本", sub:"カタカナ語の罠", items:[
+    ["vegetable","野菜","VEJ-tuh-bl","「ベジタブル」ではなく3音節"],
+    ["chocolate","チョコレート","CHAWK-lit","2音節で言い切る"],
+    ["energy","エネルギー","EN-er-jee","「ギー」ではなく「ジー」"],
+    ["theme","テーマ","THEEM","th は舌先を歯にあてる"],
+    ["label","ラベル","LAY-bl","「レイボー」に近い"],
+    ["virus","ウイルス","VY-rus","「ヴァイラス」"],
+    ["allergy","アレルギー","AL-er-jee","最初の A を強く"],
+    ["world","世界","WURLD","r の後に l"],
+    ["hotel","ホテル","hoh-TEL","アクセントは後ろ"],
+    ["event","行事","ih-VENT","アクセントは後ろ"],
+    ["image","イメージ","IM-ij","メージと伸ばさない"],
+    ["favorite","お気に入りの","FAY-ver-it","「フェイヴァリット」"],
+    ["comfortable","快適な","KUMF-ter-bl","or はほぼ消える"],
+    ["February","2月","FEB-roo-er-ee","最初を強く"],
+    ["breakfast","朝食","BREK-fust","「ブレイク」ではなく「ブレック」"],
+    ["really","本当に","REE-uh-lee","r で始める"],
+  ]},
+  standard: {name:"サンプル：標準", sub:"教科書レベル", items:[
+    ["environment","環境","en-VY-ron-ment","アクセントは2つ目"],
+    ["temperature","気温","TEM-pruh-cher","「テンプラチャー」に近い"],
+    ["opportunity","機会","op-er-TOO-ni-tee","TOO を強く"],
+    ["necessary","必要な","NES-uh-ser-ee","最初を強く"],
+    ["available","利用できる","uh-VAY-luh-bl","VAY を強く"],
+    ["communicate","意思を伝える","kuh-MYOO-ni-kate","MYOO を強く"],
+    ["recognize","認識する","REK-ug-nize","最初を強く"],
+    ["volunteer","ボランティア","vol-un-TEER","アクセントは最後"],
+    ["particular","特定の","per-TIK-yuh-ler","TIK を強く"],
+    ["vocabulary","語彙","voh-KAB-yuh-ler-ee","KAB を強く"],
+    ["develop","発達させる","dih-VEL-up","VEL を強く"],
+    ["technology","技術","tek-NOL-uh-jee","NOL を強く"],
+    ["although","〜だけれども","awl-THOH","gh は発音しない"],
+    ["through","〜を通って","THROO","「スルー」ではない"],
+    ["culture","文化","KUL-cher","l をはっきり"],
+    ["material","材料","muh-TEER-ee-ul","TEER を強く"],
+  ]},
+  advanced: {name:"サンプル：発展", sub:"入試・難読", items:[
+    ["thorough","徹底的な","THUR-oh","through と区別する"],
+    ["rhythm","リズム","RITH-um","h は発音しない"],
+    ["efficient","効率的な","ih-FISH-unt","FISH を強く"],
+    ["significant","重要な","sig-NIF-ih-kunt","NIF を強く"],
+    ["psychology","心理学","sy-KOL-uh-jee","p は発音しない"],
+    ["determine","決定する","dih-TUR-min","mine と伸ばさない"],
+    ["sustainable","持続可能な","suh-STAY-nuh-bl","STAY を強く"],
+    ["phenomenon","現象","fih-NOM-ih-non","NOM を強く"],
+    ["government","政府","GUV-ern-ment","n はほぼ消える"],
+    ["strength","強さ","STRENGKTH","母音を足さない"],
+    ["squirrel","リス","SKWUR-ul","高校生泣かせの代表"],
+    ["clothes","衣服","KLOHZ","th はほぼ消える"],
+    ["statistics","統計","stuh-TIS-tiks","TIS を強く"],
+    ["entrepreneur","起業家","on-truh-pruh-NUR","アクセントは最後"],
+    ["ambiguous","あいまいな","am-BIG-yoo-us","BIG を強く"],
+    ["take care of","〜の世話をする","","熟語もそのまま入れられます"],
+  ]},
+};
+
+/* ================= storage (per device; failures are harmless) ================= */
+const LS_KEY = "hatsuon-karaoke-lists-v1";
+function loadCustom(){ try { const v = JSON.parse(localStorage.getItem(LS_KEY) || "[]"); return Array.isArray(v) ? v.filter(x => x && typeof x.id==="string" && typeof x.text==="string") : []; } catch(e){ return []; } }
+function saveCustom(arr){ try { localStorage.setItem(LS_KEY, JSON.stringify(arr)); return true; } catch(e){ return false; } }
+let CUSTOM = loadCustom();
+
+/* ================= list parsing =================
+   1行に1語。区切りはタブ / カンマ / 「、」。列：英語, 意味, 発音ヒント, メモ（2列目以降は省略可）
+   「apple りんご」のように英語のあとに日本語が続く形も読めます。 */
+const JA = /[　-ヿ㐀-鿿＀-￯]/;
+function parseList(text){
+  const items = [], errors = [];
+  String(text || "").split(/\r?\n/).forEach((raw, n) => {
+    let line = raw.trim();
+    if (!line || line.startsWith("#")) return;
+    line = line.replace(/^\(?\d+[.)．、:]?\s+/, "");          // "1. apple" → "apple"
+    let cols = line.split(/\t|,|，|、/).map(s => s.trim());
+    if (cols.length === 1){
+      const k = line.search(JA);                        // "take care of 〜の世話" → split at the first Japanese char
+      if (k > 0 && /\s$/.test(line.slice(0, k))) cols = [line.slice(0, k).trim(), line.slice(k).trim()];
+    }
+    const en = (cols[0] || "").replace(/’/g,"'").replace(/\s+/g," ").trim();
+    if (!/[A-Za-z]/.test(en) || JA.test(en) || norm(en).length === 0){ errors.push(n + 1); return; }
+    items.push([en, cols[1] || "", cols[2] || "", cols[3] || ""]);
+  });
+  return {items, errors};
+}
+function getList(id){
+  if (BUILTIN[id]) return {id, name:BUILTIN[id].name, items:BUILTIN[id].items, builtin:true};
+  const c = CUSTOM.find(x => x.id === id);
+  if (c) return {id, name:c.name || "自分のリスト", items:parseList(c.text).items, builtin:false};
+  return null;
+}
+
+/* ================= scoring (pure, deterministic) ================= */
+const clean = s => String(s || "").toLowerCase().replace(/[’]/g,"'").replace(/[^a-z' ]/g," ").replace(/\s+/g," ").trim();
+const norm = s => clean(s).replace(/[^a-z]/g,"");
+function levTable(a, b){
+  const D = [];
+  for (let i = 0; i <= a.length; i++){ D.push(new Array(b.length + 1).fill(0)); D[i][0] = i; }
+  for (let j = 0; j <= b.length; j++) D[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    D[i][j] = Math.min(D[i-1][j] + 1, D[i][j-1] + 1, D[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+  return D;
+}
+const lev = (a, b) => levTable(a, b)[a.length][b.length];
+const sim = (a, b) => (a.length || b.length) ? 1 - lev(a, b) / Math.max(a.length, b.length) : 1;
+function matchMask(a, b){             // which letters of a survive in b
+  const D = levTable(a, b), mask = new Array(a.length).fill(false);
+  let i = a.length, j = b.length;
+  while (i > 0 && j > 0){
+    if (a[i-1] === b[j-1] && D[i][j] === D[i-1][j-1]){ mask[i-1] = true; i--; j--; }
+    else if (D[i][j] === D[i-1][j-1] + 1){ i--; j--; }
+    else if (D[i][j] === D[i-1][j] + 1){ i--; }
+    else { j--; }
+  }
+  return mask;
+}
+function phon(w){
+  let s = w.replace(/[^a-z]/g, "");
+  s = s.replace(/^ps/,"s").replace(/^kn/,"n").replace(/^wr/,"r").replace(/^wh/,"w")
+       .replace(/ph/g,"f").replace(/gh/g,"").replace(/ck/g,"k").replace(/c(?=[eiy])/g,"s").replace(/c/g,"k")
+       .replace(/q/g,"k").replace(/x/g,"ks").replace(/dg/g,"j").replace(/tch/g,"ch").replace(/(.)\1+/g,"$1");
+  return (s[0] || "") + s.slice(1).replace(/[aeiouy]+/g, "a");
+}
+function sylWord(w){
+  w = w.replace(/[^a-z]/g, ""); if (!w) return 0; if (w.length <= 3) return 1;
+  w = w.replace(/(?:[^laeiouy]es|[^laeiouy]ed|[^laeiouy]e)$/, "").replace(/^y/, "");
+  const m = w.match(/[aeiouy]{1,2}/g); return Math.max(1, m ? m.length : 1);
+}
+const syl = s => clean(s).split(" ").filter(Boolean).reduce((n, w) => n + sylWord(w), 0);
+const ITEMS = [["spell","つづり一致"],["sound","音の近さ"],["head","出だし"],["tail","語尾"],["syll","音節数"],["clean","余計な音なし"]];
+const WEIGHTS = {spell:.3, sound:.3, head:.1, tail:.1, syll:.1, clean:.1};
+function analyze(target, heardRaw){
+  const tWords = clean(target).split(" ").filter(Boolean), tj = norm(target);
+  const h = clean(heardRaw), toks = h.split(" ").filter(Boolean);
+  const zero = {spell:0,sound:0,head:0,tail:0,syll:0,clean:0};
+  if (!toks.length || !tj) return {total:0, items:zero, heard:"", best:"", bestWords:"", mask:new Array(tj.length).fill(false)};
+  let best = null;
+  const maxLen = Math.min(toks.length, tWords.length + 1);
+  for (let L = 1; L <= maxLen; L++) for (let i = 0; i + L <= toks.length; i++){
+    const words = toks.slice(i, i + L).join(" "), c = norm(words);
+    if (!c) continue;
+    const s = .5 * sim(tj, c) + .5 * sim(phon(tj), phon(c)), extra = toks.length - L;
+    if (!best || s > best.s + 1e-9 || (Math.abs(s - best.s) < 1e-9 && extra < best.extra)) best = {s, c, words, extra};
+  }
+  if (!best) return {total:0, items:zero, heard:h, best:"", bestWords:"", mask:new Array(tj.length).fill(false)};
+  const c = best.c, pt = phon(tj), pc = phon(c);
+  const items = {
+    spell: sim(tj, c) * 100,
+    sound: sim(pt, pc) * 100,
+    head: pt.slice(0, 2) === pc.slice(0, 2) ? 100 : pt[0] === pc[0] ? 60 : 0,
+    tail: tj.slice(-2) === c.slice(-2) ? 100 : tj.slice(-1) === c.slice(-1) ? 60 : 0,
+    syll: Math.max(0, 100 - 34 * Math.abs(syl(target) - syl(best.words))),
+    clean: Math.max(0, 100 - 25 * best.extra),
+  };
+  let total = 0; for (const k in WEIGHTS) total += WEIGHTS[k] * items[k];
+  total = Math.round(total * 1000) / 1000;
+  for (const k in items) items[k] = Math.round(items[k]);
+  return {total, items, heard:h, best:c, bestWords:best.words, mask:matchMask(tj, c), sylT:syl(target), sylH:syl(best.words)};
+}
+function comment(r){
+  if (!r.heard) return ["聞き取れませんでした", "マイクに近づいて、はっきり1回だけ言ってみよう。"];
+  if (r.total >= 100) return ["完璧に通じました", "この単語はネイティブにもそのまま伝わります。"];
+  const order = ["head","tail","syll","clean","sound","spell"];
+  const weak = order.reduce((a, k) => r.items[k] < r.items[a] ? k : a, order[0]);
+  if (r.items.sound < 50 && r.items.spell < 50) return ["別の言葉に聞こえました", "お手本を聞いて、リズムから真似してみよう。"];
+  switch (weak){
+    case "head": return ["出だしの音", "最初の子音が違う音に聞こえました。口の形を作ってから言い始めよう。"];
+    case "tail": return ["語尾の音", "最後の音が違って聞こえました。語尾まで息を止めずに言い切ろう。"];
+    case "syll": return ["音節の数", r.sylH > r.sylT ? "母音を足しすぎています。カタカナ読みになっていないか確認。" : "音が抜けて短く聞こえました。強く読む場所をはっきり。"];
+    case "clean": return ["余計な音", "単語の前後に別の音が入りました。単語だけを1回で。"];
+    default: return ["おしい", "かなり近い音です。強く読む場所（光っているバー）を意識しよう。"];
+  }
+}
+function grade(s){
+  if (s >= 98) return ["PERFECT","g-top"]; if (s >= 90) return ["EXCELLENT","g-top"];
+  if (s >= 80) return ["GREAT","g-mid"]; if (s >= 70) return ["GOOD","g-low"]; return ["TRY AGAIN","g-try"];
+}
+// ゾロ目: 小数点を無視して、0以外の同じ数字が3つ以上続く（77.741 → 777）。100.000 や 72.000 の 0 は数えない。
+function zoro(total){
+  const s = fmt(total).replace(".", ""); let best = {len:1, start:0}, run = 1;
+  for (let i = 1; i < s.length; i++){ run = (s[i] === s[i-1] && s[i] !== "0") ? run + 1 : 1; if (run > best.len) best = {len:run, start:i - run + 1}; }
+  return best.len >= 3 ? {len:best.len, start:best.start, digit:s[best.start]} : null;
+}
+const band = s => s >= 90 ? 90 : s >= 80 ? 80 : s >= 70 ? 70 : null;
+const fmt = n => (Math.round(n * 1000) / 1000).toFixed(3);
+
+/* ================= state ================= */
+const init = () => ({
+  screen:"setup", listId:"standard", mode:"mission", rounds:3,
+  players:["Aさん","Bさん","Cさん"],
+  turn:0, maxTurns:6, deck:[], current:null, totals:[], history:[],
+  slots:{90:null,80:null,70:null}, last:null, editId:null,
+});
+let S = init();
+
+/* ================= speech recognition: one interface, two engines =================
+   - in claude.ai: the platform's dictation capability (Chrome on Android / PC)
+   - standalone page: the browser's Web Speech API (Safari on iPhone/iPad, Chrome on Android, Chrome/Edge on PC) */
+const IN_CLAUDE = !!(window.claude && window.claude.use);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let dict = null, tts = null, capsReady = false, recKind = null;
+let listening = false, partials = [], finals = "", stopTimer = null, maxTimer = null;
+function onPart(text){ if (!listening || !text) return; partials.push(text); showHeard((finals + " " + text).trim(), false); }
+function onFin(text){
+  if (!listening) return;
+  finals += text; showHeard(finals.trim(), false);
+  clearTimeout(stopTimer); stopTimer = setTimeout(stopListening, 700);
+}
+function onIdle(reason){ setMicUi(false); if (listening) finishAttempt(reason); }
+let webRec = null, webErr = null;
+function webStart(){
+  return new Promise((resolve, reject) => {
+    let r;
+    try { r = new SR(); } catch(e){ reject({code:"unavailable"}); return; }
+    webRec = r; webErr = null;
+    r.lang = "en-US"; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+    r.onstart = () => resolve();
+    r.onresult = e => {
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++){
+        const t = e.results[i][0].transcript;
+        if (e.results[i].isFinal) onFin((finals ? " " : "") + t); else interim += t;
+      }
+      if (interim) onPart(interim);
+    };
+    r.onerror = e => {
+      webErr = ({"not-allowed":"not_granted","service-not-allowed":"not_granted","audio-capture":"not_granted","no-speech":"no_speech","aborted":"stopped","network":"upstream_error"})[e.error] || "upstream_error";
+      reject({code: webErr});
+    };
+    r.onend = () => { webRec = null; onIdle(webErr || "stopped"); };
+    try { r.start(); } catch(err){ webRec = null; reject({code:"upstream_error"}); }
+  });
+}
+const recog = {
+  start(){ return recKind === "claude" ? dict.start({language:"en"}) : webStart(); },
+  stop(){
+    if (recKind === "claude"){ if (dict.active()) dict.stop().catch(() => {}); }
+    else if (webRec){ try { webRec.stop(); } catch(e){} }
+  },
+};
+(async () => {
+  if (IN_CLAUDE){ try { [dict, tts] = await Promise.all([claude.use("dictation"), claude.use("tts")]); } catch(e){} }
+  if (dict){
+    recKind = "claude";
+    dict.onPartial(({text}) => onPart(text));
+    dict.onFinal(({text}) => onFin(text));
+    dict.onState(({state, reason}) => { if (state === "idle") onIdle(reason); else setMicUi(true); });
+  } else if (SR && !IN_CLAUDE){ recKind = "web"; }
+  capsReady = true;
+  if (S.screen === "turn") render();
+})();
+
+/* ================= sound ================= */
+let ac = null;
+function audio(){ if (!ac){ try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){} } if (ac && ac.state === "suspended") ac.resume().catch(() => {}); return ac; }
+function noiseHit(t, vol = .25, dur = .05){
+  const len = Math.floor(ac.sampleRate * dur), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const s = ac.createBufferSource(); s.buffer = buf;
+  const f = ac.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 1800; f.Q.value = .8;
+  const g = ac.createGain(); g.gain.value = vol;
+  s.connect(f).connect(g).connect(ac.destination); s.start(t);
+}
+function drumroll(sec){ if (!audio()) return; const t0 = ac.currentTime; for (let t = 0; t < sec;){ noiseHit(t0 + t, .1 + .2 * (t / sec)); t += .07 - .035 * (t / sec); } }
+function tone(f, t, dur, type = "square", vol = .07){
+  const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
+}
+function fanfare(s){
+  if (!audio()) return; const t = ac.currentTime; noiseHit(t, .45, .4);
+  if (s >= 90){ [523,659,784,1047].forEach((f,i) => tone(f, t + i * .09, .5)); tone(1319, t + .4, .9, "sawtooth", .05); }
+  else if (s >= 70){ [523,659,784].forEach((f,i) => tone(f, t + i * .1, .45)); }
+  else { tone(392, t, .3, "triangle", .12); tone(330, t + .25, .5, "triangle", .12); }
+}
+
+function zoroJingle(len){
+  if (!audio()) return; const t = ac.currentTime; noiseHit(t, .5, .5);
+  const seq = [523,659,784,1047,1319,1568,2093];
+  for (let r = 0; r < len - 1; r++) seq.forEach((f, i) => tone(f, t + r * .75 + i * .06, .35, "square", .06));
+  [1047,1319,1568,2093].forEach(f => tone(f, t + (len - 1) * .75, 1.6, "triangle", .09));
+}
+
+/* ================= game flow ================= */
+function shuffle(a){ a = a.slice(); for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function currentItems(){ const l = getList(S.listId); return l ? l.items : []; }
+function startGame(){
+  const items = currentItems(); if (!items.length) return;
+  S.players = S.players.map((p, i) => p.trim() || `プレイヤー${i + 1}`);
+  S.deck = shuffle(items); S.turn = 0; S.history = []; S.last = null;
+  S.totals = S.players.map(() => 0); S.slots = {90:null,80:null,70:null};
+  S.maxTurns = S.mode === "mission" ? Math.max(6, S.players.length * 2) : S.players.length * S.rounds;
+  nextWord(); S.screen = "turn"; render();
+}
+function nextWord(){ if (!S.deck.length) S.deck = shuffle(currentItems()); S.current = S.deck.pop(); }
+// Battle: same word for everyone in a round; the first speaker rotates each round.
+const playerIdx = () => { const n = S.players.length; return S.mode === "battle" ? (S.turn % n + Math.floor(S.turn / n)) % n : S.turn % n; };
+function applyResult(r){
+  const p = playerIdx(); let filled = null, msg = "";
+  S.totals[p] = Math.round((S.totals[p] + r.total) * 1000) / 1000;
+  const z = zoro(r.total);
+  S.history.push({p, word:S.current[0], score:r.total, zoro: z ? z.len : 0});
+  if (S.mode === "mission"){
+    const b = band(r.total), ownsOne = Object.values(S.slots).includes(p), distinct = S.players.length >= 3;
+    if (b === null) msg = "70点未満。どの枠にも入りませんでした";
+    else if (S.slots[b] !== null) msg = `${b}点台の枠はもう埋まっています`;
+    else if (distinct && ownsOne) msg = "1人1枠まで。他の人に任せよう";
+    else { S.slots[b] = p; filled = b; msg = `${b}点台の枠をゲット！`; }
+  }
+  S.last = {...r, p, filled, msg, zoro:z};
+}
+const missionDone = () => Object.values(S.slots).every(v => v !== null);
+const isLastTurn = () => (S.mode === "mission" && missionDone()) || S.turn + 1 >= S.maxTurns;
+function advance(){
+  S.turn++;
+  if ((S.mode === "mission" && missionDone()) || S.turn >= S.maxTurns) S.screen = "result";
+  else { if (S.mode === "mission" || S.turn % S.players.length === 0) nextWord(); S.screen = "turn"; }
+  render();
+}
+
+/* ================= listening ================= */
+function micClick(){
+  if (listening){ stopListening(); return; }
+  audio();
+  partials = []; finals = ""; listening = true;
+  const p = recog.start();                       // must stay synchronous from the click
+  setMicUi(true); showHeard("英語で1回だけ言ってみよう…", true);
+  Promise.resolve(p).catch(err => {
+    if (!listening) return;
+    listening = false; setMicUi(false); clearTimeout(maxTimer);
+    const m = {no_speech:"声が聞こえませんでした。もう一度どうぞ。",
+      not_granted:"マイクが許可されていません。ブラウザの設定でマイクを許可するか、下の入力欄で試せます。",
+      dismissed:"もう一度ボタンを押して、マイクを許可してください。",
+      unavailable:"この環境では音声認識が使えません。下の入力欄で試せます。",
+      rate_limited:"少し待ってからもう一度。"}[err && err.code] || "うまく聞き取れませんでした。もう一度どうぞ。";
+    showHeard(m, true);
+  });
+  clearTimeout(maxTimer); maxTimer = setTimeout(stopListening, 6000);
+}
+function stopListening(){ clearTimeout(stopTimer); clearTimeout(maxTimer); recog.stop(); }
+function finishAttempt(reason){
+  listening = false; clearTimeout(stopTimer); clearTimeout(maxTimer); setMicUi(false);
+  const text = finals.trim() || partials[partials.length - 1] || "";
+  if (!text && reason && !["stopped","viewer_stopped"].includes(reason)){ showHeard("音声認識が止まりました。もう一度どうぞ。", true); return; }
+  submitHeard(text);
+}
+function submitHeard(text){
+  if (S.screen !== "turn") return;
+  applyResult(analyze(S.current[0], text)); S.screen = "reveal"; render(); runReveal();
+}
+function setMicUi(on){
+  const b = document.getElementById("micBtn"); if (!b) return;
+  b.classList.toggle("on", on);
+  b.querySelector(".t").textContent = on ? "聞いています…（タップで終了）" : "マイクで発音する";
+}
+function showHeard(text, dim){ const el = document.getElementById("heard"); if (!el) return; el.textContent = text; el.classList.toggle("dim", !!dim); }
+function speakModel(slow){
+  audio(); const w = S.current[0];
+  if (tts){ tts.speak(w, {language:"en", rate: slow ? .7 : 1}).catch(() => {}); return; }
+  try { const u = new SpeechSynthesisUtterance(w); u.lang = "en-US"; u.rate = slow ? .6 : .9; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch(e){}
+}
+
+/* ================= reveal ================= */
+function runReveal(){
+  const r = S.last, iEl = document.getElementById("dI"), dEl = document.getElementById("dD"), box = document.getElementById("digits");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches, dur = reduce ? 200 : 2400, t0 = performance.now();
+  drumroll(dur / 1000); box.classList.add("spin");
+  const show = v => { const s = fmt(Math.max(0, Math.min(100, v))).split("."); iEl.textContent = s[0]; dEl.textContent = "." + s[1]; };
+  (function tick(now){
+    const k = (now - t0) / dur;
+    if (k < 1){ show(r.total + (Math.random() * 2 - 1) * Math.max(1.5, 50 * (1 - k))); requestAnimationFrame(tick); return; }
+    show(r.total); box.classList.remove("spin");
+    const [g, c] = grade(r.total), gEl = document.getElementById("grade"); gEl.textContent = g; gEl.className = "grade in " + c;
+    if (r.zoro) celebrateZoro(r.zoro, r.total, box);
+    else { fanfare(r.total); if (r.total >= 90) confetti(r.total >= 98 ? 240 : 150); else if (r.filled) confetti(60); }
+    document.getElementById("radar").classList.add("show");
+    document.querySelectorAll(".meter b").forEach(b => b.style.width = b.dataset.w + "%");
+    document.getElementById("after").hidden = false;
+    const slot = document.querySelector(`.slot[data-band="${r.filled}"]`);
+    if (slot){ slot.classList.add("filled", "pop"); slot.querySelector(".by").textContent = S.players[r.p]; }
+    const nb = document.getElementById("nextBtn"); if (nb) nb.focus({preventScroll:true});
+  })(t0);
+}
+
+const ZORO_NAMES = {3:"ゾロ目！", 4:"スーパーゾロ目！！", 5:"ミラクルゾロ目！！！"};
+function digitsHtml(total, z){
+  const [a, b] = fmt(total).split("."); let k = 0;
+  const wrap = ch => { const hit = z && k >= z.start && k < z.start + z.len; k++; return hit ? `<span class="z">${ch}</span>` : ch; };
+  const ai = [...a].map(wrap).join(""), bi = [...b].map(wrap).join("");
+  return `<span class="i">${ai}</span><span class="d">.${bi}</span><span class="u">点</span>`;
+}
+function celebrateZoro(z, total, box){
+  box.innerHTML = digitsHtml(total, z);
+  const el = document.getElementById("zoroBanner");
+  el.textContent = `${ZORO_NAMES[Math.min(5, z.len)]}　${z.digit} が ${z.len} つ並んだ`; el.hidden = false;
+  box.closest(".total").classList.add("zoro");
+  zoroJingle(z.len);
+  for (let i = 0; i < z.len - 1; i++) setTimeout(() => confetti(260), i * 650);
+}
+
+/* ================= confetti ================= */
+const cv = document.getElementById("confetti"), cx = cv.getContext("2d"); let bits = [], raf = 0;
+function confetti(n){
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const dpr = window.devicePixelRatio || 1; cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
+  const cols = ["#ff3d8b","#ffe14d","#36e2ff","#6dff8e","#ffffff"];
+  for (let i = 0; i < n; i++) bits.push({x:cv.width * (.2 + .6 * Math.random()), y:cv.height * .3, vx:(Math.random() * 2 - 1) * 9 * dpr, vy:-(6 + Math.random() * 12) * dpr, r:Math.random() * 6.28, vr:(Math.random() - .5) * .4, w:(5 + Math.random() * 6) * dpr, c:cols[i % cols.length], life:0, dpr});
+  if (!raf) raf = requestAnimationFrame(stepC);
+}
+function stepC(){
+  cx.clearRect(0, 0, cv.width, cv.height);
+  bits = bits.filter(b => b.y < cv.height + 40 && b.life < 400);
+  for (const b of bits){ b.vy += .35 * b.dpr; b.vx *= .99; b.x += b.vx; b.y += b.vy; b.r += b.vr; b.life++;
+    cx.save(); cx.translate(b.x, b.y); cx.rotate(b.r); cx.fillStyle = b.c; cx.fillRect(-b.w / 2, -b.w / 4, b.w, b.w / 2); cx.restore(); }
+  raf = bits.length ? requestAnimationFrame(stepC) : 0;
+}
+
+/* ================= views ================= */
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const topBar = tag => `<div class="bar"><div class="logo"><b>発音カラオケ</b><span>PRONUNCIATION SCORING</span></div>${tag ? `<span class="tag">${tag}</span>` : ""}</div>`;
+const ph = (en, ja) => `<div class="panel-h">${en}${ja ? ` <em>${ja}</em>` : ""}</div>`;
+
+function barsHtml(item){
+  const [en, , hint] = item; let parts;
+  if (hint && hint.includes("-") || (hint && /[A-Z]/.test(hint))){
+    parts = hint.split("-").filter(Boolean).map(p => ({t:p, st:/[A-Z]/.test(p) && p === p.toUpperCase()}));
+  } else {
+    const n = Math.min(8, Math.max(1, syl(en))); parts = Array.from({length:n}, () => ({t:"", st:false}));
+  }
+  return `<div class="bars" aria-label="音節の目安 ${parts.length}つ">${parts.map(p => `<div class="${p.st ? "st" : ""}"><i></i><small>${esc(p.t)}</small></div>`).join("")}</div>`;
+}
+function wordHtml(en, mask){
+  if (!mask) return esc(en);
+  let k = 0, out = "";
+  for (const ch of en){ if (/[a-z]/i.test(ch)){ out += `<span class="${mask[k] ? "ok" : "ng"}">${esc(ch)}</span>`; k++; } else out += esc(ch); }
+  return out;
+}
+function boardHtml(hideFilled){
+  return `<div class="board">${[90,80,70].map(b => { const o = S.slots[b], show = o !== null && b !== hideFilled;
+    return `<div class="slot ${show ? "filled" : ""}" data-band="${b}"><div class="band">${b}<small>点台</small></div><div class="by">${show ? esc(S.players[o]) : "空き"}</div></div>`; }).join("")}</div>`;
+}
+function scoresHtml(hl){
+  const order = S.players.map((n, i) => ({n, i, t:S.totals[i] || 0})).sort((a, b) => b.t - a.t);
+  return `<div class="scores">${order.map((r, k) => `<div class="sc ${r.i === hl ? "now" : ""}"><span class="rk">${k + 1}</span><span class="nm">${esc(r.n)}</span><span class="pt">${fmt(r.t)}</span>
+    <span class="hist">${S.history.filter(h => h.p === r.i).map(h => `${esc(h.word)} ${fmt(h.score)}${h.zoro ? '<span class="star">★ゾロ目</span>' : ''}`).join(" / ") || "―"}</span></div>`).join("")}</div>`;
+}
+function radarSvg(items){
+  const R = 80, n = ITEMS.length, pt = (i, v) => { const a = -Math.PI / 2 + i * 2 * Math.PI / n; return [Math.cos(a) * R * v, Math.sin(a) * R * v]; };
+  const ring = v => ITEMS.map((_, i) => pt(i, v).map(x => x.toFixed(1)).join(",")).join(" ");
+  const poly = ITEMS.map(([k], i) => pt(i, Math.max(.04, items[k] / 100)).map(x => x.toFixed(1)).join(",")).join(" ");
+  const labels = ITEMS.map(([, ja], i) => { const [x, y] = pt(i, 1.24); return `<text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="middle" font-size="11" fill="var(--muted)">${ja}</text>`; }).join("");
+  return `<svg id="radar" class="radar" viewBox="-130 -112 260 222" role="img" aria-label="6項目の分析チャート">
+    ${[.25,.5,.75,1].map(v => `<polygon points="${ring(v)}" fill="none" stroke="var(--line)" stroke-width="1"/>`).join("")}
+    ${ITEMS.map((_, i) => { const [x, y] = pt(i, 1); return `<line x1="0" y1="0" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-width="1"/>`; }).join("")}
+    <polygon class="poly" points="${poly}" fill="color-mix(in srgb, var(--cyan) 35%, transparent)" stroke="var(--cyan)" stroke-width="2"/>
+    ${labels}</svg>`;
+}
+
+function viewSetup(){
+  const lists = [...Object.keys(BUILTIN).map(id => ({id, name:BUILTIN[id].name, sub:BUILTIN[id].sub, n:BUILTIN[id].items.length, custom:false})),
+                 ...CUSTOM.map(c => ({id:c.id, name:c.name || "自分のリスト", sub:"", n:parseList(c.text).items.length, custom:true}))];
+  if (!getList(S.listId)) S.listId = "standard";
+  const n = currentItems().length;
+  return `${topBar("高校2年")}
+  <section class="panel">${ph("WORD LIST", "単語リスト")}
+    <div class="lists">${lists.map(l => `<div class="li"${l.custom ? "" : ' style="grid-template-columns:1fr"'}>
+      <button class="opt" data-list="${esc(l.id)}" aria-pressed="${S.listId === l.id}">${esc(l.name)}<span>${l.n}語${l.sub ? "・" + esc(l.sub) : ""}</span></button>
+      ${l.custom ? `<button class="edit" data-edit="${esc(l.id)}">編集</button>` : ""}</div>`).join("")}
+      <button class="ghost" id="newList">＋ 教科書の単語でリストを作る</button>
+    </div>
+  </section>
+  <section class="panel">${ph("MODE", "モード")}
+    <div class="seg two" role="group" aria-label="モード">
+      <button class="opt" data-mode="mission" aria-pressed="${S.mode === "mission"}">ミッション<span>90・80・70点台を<br>1人1枠ずつ埋めろ</span></button>
+      <button class="opt" data-mode="battle" aria-pressed="${S.mode === "battle"}">バトル<span>全員同じ単語で<br>合計点を競う</span></button>
+    </div>
+    ${S.mode === "battle" ? `<div class="seg" role="group" aria-label="ラウンド数">${[3,5,10].map(r => `<button class="opt" data-rounds="${r}" aria-pressed="${S.rounds === r}">${r}ラウンド</button>`).join("")}</div>` : ""}
+  </section>
+  <section class="panel">${ph("PLAYERS", `プレイヤー ${S.players.length}人`)}
+    <div class="players">
+      ${S.players.map((p, i) => `<div class="pl"><span class="num">${i + 1}</span><input id="pl${i}" data-pl="${i}" value="${esc(p)}" maxlength="12" aria-label="プレイヤー${i + 1}の名前">
+        ${S.players.length > 2 ? `<button class="x" data-rm="${i}" aria-label="プレイヤー${i + 1}を削除">×</button>` : ""}</div>`).join("")}
+      ${S.players.length < 8 ? `<button class="ghost" id="addPl">＋ プレイヤーを追加</button>` : ""}
+    </div>
+    ${S.mode === "mission" && S.players.length < 3 ? `<p class="warn">2人のときは「1人1枠」の制限なしで遊びます。</p>` : ""}
+  </section>
+  <button class="go" id="startBtn" ${n ? "" : "disabled"}>${n ? "スタート" : "単語が入っていません"}</button>
+  <p class="note">採点のしくみ：音声認識が聞き取った英語を、お題と6項目で比べて点数にします。同じ聞き取り結果なら必ず同じ点になります。音そのものを精密に測る採点ではなく、「英語として通じたか」の目安です。</p>
+  <p class="note">対応：iPhone・iPad は Safari、Android は Chrome、パソコンは Chrome か Edge。1回のゲームは同じ端末で回すと公平です。</p>`;
+}
+
+function viewEditor(){
+  const c = CUSTOM.find(x => x.id === S.editId) || {name:"", text:""};
+  return `${topBar("リスト作成")}
+  <section class="panel">${ph("NAME", "リストの名前")}
+    <input id="listName" value="${esc(c.name)}" maxlength="30" placeholder="例：Lesson 3 の単語">
+  </section>
+  <section class="panel">${ph("WORDS", "1行に1語")}
+    <textarea id="listText" spellcheck="false" autocapitalize="off" placeholder="environment, 環境&#10;opportunity, 機会&#10;take care of, 〜の世話をする&#10;sustainable 持続可能な&#10;recognize">${esc(c.text)}</textarea>
+    <p class="note">英語、意味の順に「,（カンマ）」かタブで区切ります。意味は省略できます。エクセルや Google スプレッドシートの2列をそのまま貼り付けても読めます。3列目に発音ヒント（例：en-VY-ron-ment、大文字が強く読む所）を入れると、ガイドのバーに表示されます。</p>
+    <div id="preview"></div>
+  </section>
+  <div class="two-btn"><button class="go" id="saveList">保存して使う</button><button class="sub" id="cancelEdit">もどる</button></div>
+  ${S.editId ? `<div class="two-btn"><button class="sub" id="copyList">リストをコピー</button><button class="sub danger" id="delList">このリストを削除</button></div><div class="copy-done" id="copyMsg"></div>` : ""}
+  <p class="note">リストはこの端末のブラウザに保存されます。別の端末で使うときは「リストをコピー」して、向こうで貼り付けてください。</p>`;
+}
+function updatePreview(){
+  const el = document.getElementById("preview"), ta = document.getElementById("listText"); if (!el || !ta) return;
+  const {items, errors} = parseList(ta.value);
+  el.innerHTML = `<div class="panel-h">PREVIEW <em>${items.length}語を読み取りました</em></div>
+    ${items.length ? `<div class="preview">${items.map(([en, ja]) => `<div><b>${esc(en)}</b><span>${esc(ja) || "（意味なし）"}</span></div>`).join("")}</div>` : ""}
+    ${errors.length ? `<p class="err">${errors.slice(0, 8).join("・")}行目は英語が見つからないので飛ばします</p>` : ""}`;
+  const sb = document.getElementById("saveList"); if (sb) sb.disabled = !items.length;
+}
+
+function viewTurn(){
+  const p = playerIdx(), [en, ja, , tip] = S.current, micOk = !!recKind;
+  const roundNo = Math.floor(S.turn / S.players.length) + 1;
+  return `${topBar(S.mode === "mission" ? "MISSION" : "BATTLE")}
+  <div class="who"><b><i>${esc(S.players[p])}</i> の番</b><span class="mono">${S.mode === "battle" ? `ROUND ${roundNo}/${S.rounds}` : `TURN ${S.turn + 1}/${S.maxTurns}`}</span></div>
+  <section class="telop">
+    <div class="word ${en.includes(" ") ? "phrase" : ""}">${esc(en)}</div>
+    ${ja ? `<div class="meaning">${esc(ja)}</div>` : ""}
+    ${barsHtml(S.current)}
+    ${tip ? `<div class="tip">${esc(tip)}</div>` : ""}
+  </section>
+  <div class="two-btn"><button class="sub" id="model">お手本を聞く</button><button class="sub" id="modelSlow">ゆっくり聞く</button></div>
+  <div class="heard dim" id="heard">${capsReady ? (micOk ? "ボタンを押して、1回だけ発音しよう" : "音声認識が使えない環境です") : "準備中…"}</div>
+  ${micOk ? `<button class="go mic" id="micBtn"><span class="dot"></span><span class="t">マイクで発音する</span></button>` : ""}
+  ${capsReady && !micOk ? `<p class="warn">${IN_CLAUDE ? "この画面では音声認識が使えません。iPhone・iPad は配布用ページを Safari で、Android は Chrome で開いてください。" : "このブラウザは音声認識に対応していません。iPhone・iPad は Safari、Android は Chrome で開いてください。"} 試すだけなら、下に英語を入力して採点できます。</p>` : ""}
+  ${capsReady ? `<form class="typed" id="typedForm"><input id="typedIn" placeholder="${micOk ? "マイクが使えないときは入力" : "例：vegitable"}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="聞き取られた英語を入力"><button class="sub" type="submit">採点</button></form>` : ""}
+  ${S.mode === "mission" ? `<section class="panel">${ph("MISSION", "90・80・70点台を1人1枠ずつ")}${boardHtml()}<p class="note">90点台の枠は100点も含みます。80点台・70点台は、わざと少し崩して狙おう。</p></section>`
+    : `<section class="panel">${ph("RANKING", "全員同じ単語")}${scoresHtml(p)}</section>`}`;
+}
+
+function viewReveal(){
+  const r = S.last, [cTitle, cText] = comment(r);
+  return `${topBar(S.mode === "mission" ? "MISSION" : "BATTLE")}
+  <section class="total">
+    <div class="lbl">TOTAL SCORE</div>
+    <div class="who2">${esc(S.players[r.p])} ／ ${esc(S.current[0])}</div>
+    <div class="digits" id="digits"><span class="i" id="dI">0</span><span class="d" id="dD">.000</span><span class="u">点</span></div>
+    <div class="grade" id="grade"></div>
+    <div class="zoro-banner" id="zoroBanner" hidden></div>
+  </section>
+  <div id="after" hidden style="display:flex;flex-direction:column;gap:14px">
+    ${S.mode === "mission" ? `<div class="mission-msg">${esc(r.msg)}</div>` : ""}
+    <button class="go" id="nextBtn">${isLastTurn() ? "結果を見る" : "次の人へ渡す"}</button>
+  </div>
+  <section class="panel">${ph("ANALYSIS", "聞き取り結果の分析")}
+    <div class="telop" style="padding:12px">
+      <div class="word ${S.current[0].includes(" ") ? "phrase" : ""}" style="font-size:clamp(24px,7vw,34px)">${wordHtml(S.current[0], r.mask)}</div>
+      <div class="heardrow">聞こえた英語：<b>${r.heard ? esc(r.heard) : "（なし）"}</b></div>
+    </div>
+    <div class="analysis">
+      ${radarSvg(r.items)}
+      <ul class="items">${ITEMS.map(([k, ja]) => `<li><span>${ja}</span><span class="meter"><b data-w="${r.items[k]}" class="${r.items[k] < 60 ? "lo" : ""}"></b></span><span class="v">${r.items[k]}</span></li>`).join("")}</ul>
+    </div>
+    <div class="comment"><b>${esc(cTitle)}</b>　${esc(cText)}</div>
+  </section>
+  ${S.mode === "mission" ? `<section class="panel">${ph("MISSION")}${boardHtml(r.filled)}</section>` : `<section class="panel">${ph("RANKING")}${scoresHtml(r.p)}</section>`}`;
+}
+
+function viewResult(){
+  let title, cls, sub;
+  if (S.mode === "mission"){
+    const ok = missionDone(); cls = ok ? "win" : "lose"; title = ok ? "MISSION CLEAR" : "MISSION FAILED";
+    sub = ok ? `${S.turn}ターンでクリア。次はもっと少ないターンで。` : `${[90,80,70].filter(b => S.slots[b] === null).map(b => b + "点台").join("・")}が埋まりませんでした。`;
+  } else {
+    const max = Math.max(...S.totals), win = S.players.filter((_, i) => S.totals[i] === max);
+    cls = "win"; title = "WINNER"; sub = `${win.map(esc).join("・")}　${fmt(max)}点`;
+  }
+  return `${topBar("RESULT")}
+  <section class="total"><div class="final ${cls}">${title}</div><div class="who2" style="font-size:16px;color:var(--fg);margin-top:8px">${sub}</div></section>
+  ${S.mode === "mission" ? `<section class="panel">${ph("MISSION")}${boardHtml()}</section>` : ""}
+  ${S.history.some(h => h.zoro) ? `<section class="panel">${ph("LUCKY", "ゾロ目賞")}<div class="scores">${S.history.filter(h => h.zoro).map(h => `<div class="sc"><span class="rk star">★</span><span class="nm">${esc(S.players[h.p])}</span><span class="pt">${fmt(h.score)}</span><span class="hist">${esc(h.word)}・${ZORO_NAMES[Math.min(5, h.zoro)]}</span></div>`).join("")}</div></section>` : ""}
+  <section class="panel">${ph("RECORD", "全員の記録")}${scoresHtml(-1)}</section>
+  <div class="two-btn"><button class="go" id="againBtn">もう一回</button><button class="sub" id="homeBtn">設定にもどる</button></div>`;
+}
+
+/* ================= render + events ================= */
+const app = document.getElementById("app");
+function render(){
+  const v = {setup:viewSetup, editor:viewEditor, turn:viewTurn, reveal:viewReveal, result:viewResult}[S.screen] || viewSetup;
+  app.innerHTML = v();
+  if (S.screen === "editor") updatePreview();
+  if (S.screen === "result" && (S.mode === "battle" || missionDone())){ fanfare(95); confetti(200); }
+  window.scrollTo(0, 0);
+}
+function saveEditor(){
+  const name = document.getElementById("listName").value.trim() || "自分のリスト";
+  const text = document.getElementById("listText").value;
+  if (!parseList(text).items.length) return;
+  if (S.editId){ const c = CUSTOM.find(x => x.id === S.editId); if (c){ c.name = name; c.text = text; } }
+  else { S.editId = "c" + Date.now().toString(36); CUSTOM.push({id:S.editId, name, text}); }
+  saveCustom(CUSTOM); S.listId = S.editId; S.editId = null; S.screen = "setup"; render();
+}
+let delArmed = false;
+app.addEventListener("click", e => {
+  const t = e.target.closest("button"); if (!t || t.disabled) return;
+  const d = t.dataset;
+  if (d.mode){ S.mode = d.mode; render(); }
+  else if (d.rounds){ S.rounds = +d.rounds; render(); }
+  else if (d.list){ S.listId = d.list; render(); }
+  else if (d.edit){ S.editId = d.edit; delArmed = false; S.screen = "editor"; render(); }
+  else if (d.rm !== undefined){ S.players.splice(+d.rm, 1); render(); }
+  else if (t.id === "addPl"){ S.players.push(`${String.fromCharCode(65 + S.players.length)}さん`); render(); const el = document.getElementById("pl" + (S.players.length - 1)); if (el) el.select(); }
+  else if (t.id === "newList"){ S.editId = null; S.screen = "editor"; render(); document.getElementById("listName").focus(); }
+  else if (t.id === "saveList") saveEditor();
+  else if (t.id === "cancelEdit"){ S.editId = null; S.screen = "setup"; render(); }
+  else if (t.id === "delList"){
+    if (!delArmed){ delArmed = true; t.textContent = "もう一度押すと削除"; return; }
+    CUSTOM = CUSTOM.filter(x => x.id !== S.editId); saveCustom(CUSTOM); S.editId = null; delArmed = false; S.screen = "setup"; render();
+  }
+  else if (t.id === "copyList"){
+    const ta = document.getElementById("listText"), msg = document.getElementById("copyMsg");
+    const done = ok => { msg.textContent = ok ? "コピーしました。別の端末の「リストを作る」に貼り付けてください。" : "選択しました。長押しでコピーしてください。"; };
+    try { navigator.clipboard.writeText(ta.value).then(() => done(true), () => { ta.select(); done(false); }); } catch(err){ ta.select(); done(false); }
+  }
+  else if (t.id === "startBtn"){ audio(); startGame(); }
+  else if (t.id === "micBtn") micClick();
+  else if (t.id === "model") speakModel(false);
+  else if (t.id === "modelSlow") speakModel(true);
+  else if (t.id === "nextBtn") advance();
+  else if (t.id === "againBtn") startGame();
+  else if (t.id === "homeBtn"){ S.screen = "setup"; render(); }
+});
+app.addEventListener("input", e => {
+  if (e.target.dataset.pl !== undefined) S.players[+e.target.dataset.pl] = e.target.value;
+  if (e.target.id === "listText") updatePreview();
+});
+app.addEventListener("submit", e => {
+  if (e.target.id !== "typedForm") return; e.preventDefault(); audio();
+  const v = document.getElementById("typedIn").value; if (!v.trim()) return;
+  if (listening){ listening = false; stopListening(); }
+  submitHeard(v);
+});
+
+/* keep a game in progress across page updates */
+if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => ({S}));
+function start(data){
+  if (data && data.S){ S = Object.assign(init(), data.S); }
+  if (S.screen === "reveal") advance(); else render();
+}
+if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start);
+else start(window.claude && window.claude.hot ? window.claude.hot.data : {});
+</script>
+
+</body>
+</html>
