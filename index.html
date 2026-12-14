@@ -9,7 +9,7 @@
 <title>発音カラオケ</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rubik:ital,wght@0,700;0,800;1,800&family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rubik:ital,wght@0,700;0,800;1,800&family=Zen+Kaku+Gothic+New:wght@400;700;900&family=Noto+Sans:wght@500;700&display=swap">
 <style>
 /* Layout: a scoring-monitor screen in one narrow column. Turn = lyric telop + syllable guide bars; result = big precision total, six-axis radar, analysis comment. Single committed dark look (a karaoke monitor). */
 :root{
@@ -194,6 +194,25 @@ canvas#confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:non
 .total.zoro{border-color:var(--magenta);animation:flash .3s steps(2) 8}
 @keyframes flash{50%{background:color-mix(in srgb,var(--magenta) 30%,var(--screen))}}
 .star{color:var(--magenta);font-weight:900}
+/* phonetic symbols */
+.ipa{font-family:"Noto Sans","Segoe UI","Lucida Sans Unicode","Arial Unicode MS",sans-serif;font-size:18px;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
+.ipa.big{font-size:22px;color:var(--fg);font-weight:700}
+.ipa .ok{color:var(--cyan)}
+.ipa .near{color:var(--yellow)}
+.ipa .ng{color:var(--magenta);text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}
+.legend{font-size:12px;color:var(--muted);text-align:center}
+.legend .c{color:var(--cyan)} .legend .y{color:var(--yellow)} .legend .m{color:var(--magenta)}
+/* mic check / help */
+.steps{margin:0;padding-left:1.4em;display:flex;flex-direction:column;gap:8px;line-height:1.7}
+.steps b{color:var(--yellow)}
+.h-sub{font-weight:900;font-size:15px;margin:0}
+.dialog-mock{border:1px solid var(--line);border-radius:12px;background:var(--panel-2,#18204a);padding:14px 14px 0;text-align:center;font-size:14px;max-width:320px;margin:0 auto;width:100%}
+.dialog-mock .btns{display:grid;grid-template-columns:1fr 1fr;margin-top:12px;border-top:1px solid var(--line)}
+.dialog-mock .btns span{padding:10px 4px}
+.dialog-mock .btns .yes{color:var(--cyan);font-weight:900;border-left:1px solid var(--line);box-shadow:inset 0 0 0 2px var(--yellow);border-radius:0 0 12px 0}
+.dialog-cap{text-align:center;font-size:13px;color:var(--yellow);font-weight:700}
+.ok-msg{color:var(--green);font-weight:900;text-align:center;font-size:17px}
+.reason{font-weight:900;color:var(--magenta);margin:0}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 </style>
 
@@ -332,49 +351,180 @@ function sylWord(w){
   const m = w.match(/[aeiouy]{1,2}/g); return Math.max(1, m ? m.length : 1);
 }
 const syl = s => clean(s).split(" ").filter(Boolean).reduce((n, w) => n + sylWord(w), 0);
-const ITEMS = [["spell","つづり一致"],["sound","音の近さ"],["head","出だし"],["tail","語尾"],["syll","音節数"],["clean","余計な音なし"]];
-const WEIGHTS = {spell:.3, sound:.3, head:.1, tail:.1, syll:.1, clean:.1};
+/* ---------- phoneme engine: compares sounds, not spellings (CMU Pronouncing Dictionary) ---------- */
+const PH = ["AA0","AA1","AA2","AE0","AE1","AE2","AH0","AH1","AH2","AO0","AO1","AO2","AW0","AW1","AW2","AY0","AY1","AY2","EH0","EH1","EH2","ER0","ER1","ER2","EY0","EY1","EY2","IH0","IH1","IH2","IY0","IY1","IY2","OW0","OW1","OW2","OY0","OY1","OY2","UH0","UH1","UH2","UW0","UW1","UW2","B","CH","D","DH","F","G","HH","JH","K","L","M","N","NG","P","R","S","SH","T","TH","V","W","Y","Z","ZH"];
+const PH_ALPHA = (() => { const a = []; for (let c = 0x21; c < 0x7f; c++){ const ch = String.fromCharCode(c); if (!"\t|\\".includes(ch)) a.push(ch); } return a; })();
+const PH_DEC = {}; PH.forEach((p, i) => { PH_DEC[PH_ALPHA[i]] = p; });
+const PH_IPA = {AA:"ɑ",AE:"æ",AH:"ʌ",AO:"ɔ",AW:"aʊ",AY:"aɪ",EH:"ɛ",ER:"ɝ",EY:"eɪ",IH:"ɪ",IY:"i",OW:"oʊ",OY:"ɔɪ",UH:"ʊ",UW:"u",
+  B:"b",CH:"tʃ",D:"d",DH:"ð",F:"f",G:"g",HH:"h",JH:"dʒ",K:"k",L:"l",M:"m",N:"n",NG:"ŋ",P:"p",R:"r",S:"s",SH:"ʃ",T:"t",TH:"θ",V:"v",W:"w",Y:"j",Z:"z",ZH:"ʒ"};
+let PDICT = null;
+function setDict(text){
+  const m = new Map();
+  for (const line of String(text).split("\n")){ const k = line.indexOf("\t"); if (k > 0) m.set(line.slice(0, k), line.slice(k + 1).split("|")); }
+  PDICT = m.size > 1000 ? m : null; return !!PDICT;
+}
+const isV = p => /^(AA|AE|AH|AO|AW|AY|EH|ER|EY|IH|IY|OW|OY|UH|UW)$/.test(p);
+function decodePh(s){
+  const out = [];
+  for (const ch of s){ const p = PH_DEC[ch]; if (!p) return null; const d = p.slice(-1); out.push(/\d/.test(d) ? {p:p.slice(0, -1), st:+d} : {p, st:-1}); }
+  return out;
+}
+function wordPhones(w){
+  if (!PDICT) return null;
+  let v = PDICT.get(w);
+  if (!v && /'s$/.test(w)){ const b = PDICT.get(w.slice(0, -2)); if (b) v = b.map(x => x + PH_ALPHA[PH.indexOf("Z")]); }
+  if (!v) return null;
+  const dec = v.map(decodePh).filter(Boolean); return dec.length ? dec : null;
+}
+function phrasePhones(text){             // pronunciation variants of a word or phrase (capped), or null if any word is unknown
+  const ws = clean(text).split(" ").filter(Boolean); if (!ws.length) return null;
+  let acc = [[]];
+  for (const w of ws){ const v = wordPhones(w); if (!v) return null; const nx = []; for (const a of acc) for (const b of v) if (nx.length < 6) nx.push(a.concat(b)); acc = nx; }
+  return acc;
+}
+const pairSet = arr => new Set(arr.flatMap(s => { const [a, b] = s.split(" "); return [a + "|" + b, b + "|" + a]; }));
+// Confusions that are "close" (typical for Japanese learners or acoustically near): cost less than an unrelated sound.
+const NEAR_V = pairSet(["AA AH","AA AO","AH AO","AH UH","AH ER","IH IY","IH EH","EH AE","AE AH","AE AA","UH UW","OW AO","EY EH","AY AA","AW AA","OW UW"]);
+const NEAR_C = pairSet(["L R","TH S","TH F","TH T","DH Z","DH D","V B","F HH","SH S","P B","T D","K G","F V","S Z","CH JH","TH DH","SH ZH","M N","N NG","W V","CH SH","JH ZH","T CH","D JH","S SH","Y IY"]);
+function subCost(a, b){
+  if (a === b) return 0;
+  const va = isV(a), vb = isV(b), k = a + "|" + b;
+  if (va && vb) return NEAR_V.has(k) ? .4 : .65;
+  if (!va && !vb) return NEAR_C.has(k) ? .5 : 1;
+  return (k === "ER|R" || k === "R|ER") ? .5 : 1;
+}
+const insCost = p => isV(p) ? .7 : 1;      // an extra vowel (katakana-style) costs a bit less than an extra consonant
+function align(T, H){
+  const m = T.length, n = H.length, D = [];
+  for (let i = 0; i <= m; i++) D.push(new Array(n + 1).fill(0));
+  for (let i = 1; i <= m; i++) D[i][0] = i;
+  for (let j = 1; j <= n; j++) D[0][j] = D[0][j - 1] + insCost(H[j - 1]);
+  for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++)
+    D[i][j] = Math.min(D[i - 1][j] + 1, D[i][j - 1] + insCost(H[j - 1]), D[i - 1][j - 1] + subCost(T[i - 1], H[j - 1]));
+  const ops = []; let i = m, j = n;
+  while (i > 0 || j > 0){
+    if (i > 0 && j > 0 && Math.abs(D[i][j] - (D[i - 1][j - 1] + subCost(T[i - 1], H[j - 1]))) < 1e-9){ ops.push({t:i - 1, h:j - 1, c:subCost(T[i - 1], H[j - 1])}); i--; j--; }
+    else if (i > 0 && Math.abs(D[i][j] - (D[i - 1][j] + 1)) < 1e-9){ ops.push({t:i - 1, h:-1, c:1}); i--; }
+    else { ops.push({t:-1, h:j - 1, c:insCost(H[j - 1])}); j--; }
+  }
+  return {dist:D[m][n], ops:ops.reverse()};
+}
+function phonCompare(tv, hv){
+  let best = null;
+  for (const t of tv) for (const h of hv){
+    const T = t.map(x => x.p), H = h.map(x => x.p), al = align(T, H);
+    const s = Math.max(0, 1 - al.dist / Math.max(T.length, H.length, 1));
+    if (!best || s > best.s + 1e-9) best = {s, al, t, h};
+  }
+  return best;
+}
+const ipa1 = x => x.p === "AH" && x.st === 0 ? "ə" : x.p === "ER" && x.st === 0 ? "ɚ" : PH_IPA[x.p];
+const ONSET2 = new Set(["P R","P L","B R","B L","T R","D R","K R","K L","G R","G L","F R","F L","TH R","SH R","S P","S T","S K","S L","S M","S N","S W","T W","D W","K W","P Y","B Y","K Y","F Y","M Y","HH Y","V Y","G Y"]);
+function stressAt(phs){                  // index where the primary-stress mark goes (before the syllable onset), or -1
+  if (phs.filter(x => isV(x.p)).length < 2) return -1;
+  const i = phs.findIndex(x => x.st === 1); if (i < 0) return -1;
+  let k = i;
+  if (k - 1 >= 0 && !isV(phs[k - 1].p)){
+    k--;
+    if (k - 1 >= 0 && !isV(phs[k - 1].p) && ONSET2.has(phs[k - 1].p + " " + phs[k].p)){
+      k--;
+      if (k - 1 >= 0 && phs[k - 1].p === "S" && ["P","T","K"].includes(phs[k].p)) k--;
+    }
+  }
+  return k;
+}
+
+/* ---------- scoring ---------- */
+const ITEMS = [["phon","音の一致"],["cons","子音"],["vowel","母音"],["head","出だし"],["tail","語尾"],["clean","余計な音なし"]];
+const WEIGHTS = {phon:.4, cons:.15, vowel:.15, head:.1, tail:.1, clean:.1};
 function analyze(target, heardRaw){
   const tWords = clean(target).split(" ").filter(Boolean), tj = norm(target);
   const h = clean(heardRaw), toks = h.split(" ").filter(Boolean);
-  const zero = {spell:0,sound:0,head:0,tail:0,syll:0,clean:0};
-  if (!toks.length || !tj) return {total:0, items:zero, heard:"", best:"", bestWords:"", mask:new Array(tj.length).fill(false)};
+  const zero = {phon:0, cons:0, vowel:0, head:0, tail:0, clean:0};
+  const empty = heard => ({total:0, items:zero, heard, bestWords:"", engine:"none", detail:null, mask:new Array(tj.length).fill(false)});
+  if (!toks.length || !tj) return empty("");
+  const tv = phrasePhones(target);
   let best = null;
   const maxLen = Math.min(toks.length, tWords.length + 1);
   for (let L = 1; L <= maxLen; L++) for (let i = 0; i + L <= toks.length; i++){
     const words = toks.slice(i, i + L).join(" "), c = norm(words);
     if (!c) continue;
-    const s = .5 * sim(tj, c) + .5 * sim(phon(tj), phon(c)), extra = toks.length - L;
-    if (!best || s > best.s + 1e-9 || (Math.abs(s - best.s) < 1e-9 && extra < best.extra)) best = {s, c, words, extra};
+    const extra = toks.length - L, hv = tv ? phrasePhones(words) : null;
+    let s, pb = null;
+    if (tv && hv){ pb = phonCompare(tv, hv); s = pb.s; }
+    else s = .5 * sim(tj, c) + .5 * sim(phon(tj), phon(c));
+    if (c === tj) s = 1;
+    if (!best || s > best.s + 1e-9 || (Math.abs(s - best.s) < 1e-9 && extra < best.extra)) best = {s, c, words, extra, pb};
   }
-  if (!best) return {total:0, items:zero, heard:h, best:"", bestWords:"", mask:new Array(tj.length).fill(false)};
-  const c = best.c, pt = phon(tj), pc = phon(c);
-  const items = {
-    spell: sim(tj, c) * 100,
-    sound: sim(pt, pc) * 100,
-    head: pt.slice(0, 2) === pc.slice(0, 2) ? 100 : pt[0] === pc[0] ? 60 : 0,
-    tail: tj.slice(-2) === c.slice(-2) ? 100 : tj.slice(-1) === c.slice(-1) ? 60 : 0,
-    syll: Math.max(0, 100 - 34 * Math.abs(syl(target) - syl(best.words))),
-    clean: Math.max(0, 100 - 25 * best.extra),
-  };
+  if (!best) return empty(h);
+  let items, detail = null, engine;
+  if (best.pb){
+    engine = "phon";
+    const {al, t, h:hp} = best.pb, per = new Array(t.length).fill(1);
+    let ins = 0, cv = 0, cn = 0, vv = 0, vn = 0;
+    for (const o of al.ops){ if (o.t >= 0) per[o.t] = Math.min(1, o.c); else ins++; }
+    t.forEach((x, i) => { if (isV(x.p)){ vv += 1 - per[i]; vn++; } else { cv += 1 - per[i]; cn++; } });
+    const edge = c => c === 0 ? 100 : c <= .5 ? 50 : 0;
+    items = {phon:best.pb.s * 100, cons:cn ? cv / cn * 100 : 100, vowel:vn ? vv / vn * 100 : 100,
+             head:edge(per[0]), tail:edge(per[per.length - 1]), clean:Math.max(0, 100 - 25 * best.extra - 15 * ins)};
+    detail = {t, h:hp, per, ops:al.ops};
+  } else {
+    engine = "letter";
+    const c = best.c, pt = phon(tj), pc = phon(c), sp = sim(tj, c), so = sim(pt, pc);
+    items = {phon:(sp + so) / 2 * 100, cons:so * 100, vowel:so * 100,
+             head:pt.slice(0, 2) === pc.slice(0, 2) ? 100 : pt[0] === pc[0] ? 60 : 0,
+             tail:tj.slice(-2) === c.slice(-2) ? 100 : tj.slice(-1) === c.slice(-1) ? 60 : 0,
+             clean:Math.max(0, 100 - 25 * best.extra)};
+  }
   let total = 0; for (const k in WEIGHTS) total += WEIGHTS[k] * items[k];
   total = Math.round(total * 1000) / 1000;
   for (const k in items) items[k] = Math.round(items[k]);
-  return {total, items, heard:h, best:c, bestWords:best.words, mask:matchMask(tj, c), sylT:syl(target), sylH:syl(best.words)};
+  return {total, items, heard:h, bestWords:best.words, engine, detail, mask:matchMask(tj, best.c)};
+}
+
+/* ---------- feedback ---------- */
+const TIPS = {
+  "L|R":"舌先を上の歯ぐきにつけるのが L、どこにもつけずに舌を丸めるのが R。",
+  "S|TH":"th（θ）は舌先を上下の歯で軽くはさんで息を出す音。",
+  "F|TH":"th（θ）は舌先を上下の歯で軽くはさんで息を出す音。",
+  "T|TH":"th（θ）は舌先を上下の歯で軽くはさんで息を出す音。",
+  "D|DH":"th（ð）は舌先を歯ではさんで声を出す音。",
+  "DH|Z":"th（ð）は舌先を歯ではさんで声を出す音。",
+  "B|V":"v は上の歯を下くちびるに当てて、声を出しながら震わせる音。",
+  "F|HH":"f は上の歯を下くちびるに当てて息を出す音。「フ」とは違う。",
+  "AE|AH":"æ は「ア」と「エ」の中間。口を横に大きく開く。",
+  "AA|AE":"æ は「ア」と「エ」の中間。口を横に大きく開く。",
+  "AE|EH":"æ は「ア」と「エ」の中間。口を横に大きく開く。",
+  "IH|IY":"短く緩い ɪ と、口を横に引いて長めの i を区別しよう。",
+  "UH|UW":"短く緩い ʊ と、口をすぼめて長めの u を区別しよう。",
+  "ER|R":"ɚ / ɝ は舌を丸めたまま出す「アー」。",
+};
+const tipFor = (a, b) => TIPS[[a, b].sort().join("|")] || "";
+const sl = p => `/${PH_IPA[p]}/`;
+function diagnose(d){
+  const issues = [];
+  for (const o of d.ops){
+    if (o.t >= 0 && o.h >= 0 && o.c > 0){ const a = d.t[o.t].p, b = d.h[o.h].p; issues.push({k:"sub", a, b, pri:tipFor(a, b) ? 3 : 2}); }
+    else if (o.t >= 0 && o.h < 0){ const last = o.t === d.t.length - 1; issues.push({k:"del", a:d.t[o.t].p, last, pri:last ? 2.6 : 1.8}); }
+    else if (o.t < 0 && o.h >= 0){ const b = d.h[o.h].p; issues.push({k:"ins", b, pri:isV(b) ? 2.4 : 1.2}); }
+  }
+  if (!issues.length) return null;
+  issues.sort((x, y) => y.pri - x.pri);
+  const i = issues[0];
+  if (i.k === "sub") return [`${sl(i.a)} → ${sl(i.b)}`, `${sl(i.a)} が ${sl(i.b)} に聞こえました。` + (tipFor(i.a, i.b) || (isV(i.a) ? "口の開き方と長さを意識しよう。" : "お手本をゆっくり聞いて、口の形を真似しよう。"))];
+  if (i.k === "del") return i.last ? ["語尾の音", `最後の ${sl(i.a)} が聞こえませんでした。語尾の子音まで言い切ろう。`] : [`${sl(i.a)} が抜けた`, `${sl(i.a)} の音が聞こえませんでした。飛ばさずに発音しよう。`];
+  return isV(i.b) ? ["余分な母音", `余分な母音 ${sl(i.b)} が入りました。子音のあとに母音を足すカタカナ読みになっていないか確認しよう。`]
+                  : ["余分な音", `余分な ${sl(i.b)} の音が入りました。`];
 }
 function comment(r){
   if (!r.heard) return ["聞き取れませんでした", "マイクに近づいて、はっきり1回だけ言ってみよう。"];
-  if (r.total >= 100) return ["完璧に通じました", "この単語はネイティブにもそのまま伝わります。"];
-  const order = ["head","tail","syll","clean","sound","spell"];
-  const weak = order.reduce((a, k) => r.items[k] < r.items[a] ? k : a, order[0]);
-  if (r.items.sound < 50 && r.items.spell < 50) return ["別の言葉に聞こえました", "お手本を聞いて、リズムから真似してみよう。"];
-  switch (weak){
-    case "head": return ["出だしの音", "最初の子音が違う音に聞こえました。口の形を作ってから言い始めよう。"];
-    case "tail": return ["語尾の音", "最後の音が違って聞こえました。語尾まで息を止めずに言い切ろう。"];
-    case "syll": return ["音節の数", r.sylH > r.sylT ? "母音を足しすぎています。カタカナ読みになっていないか確認。" : "音が抜けて短く聞こえました。強く読む場所をはっきり。"];
-    case "clean": return ["余計な音", "単語の前後に別の音が入りました。単語だけを1回で。"];
-    default: return ["おしい", "かなり近い音です。強く読む場所（光っているバー）を意識しよう。"];
-  }
+  if (r.total >= 100) return ["完璧に通じました", "音の並びがお手本と完全に一致しました。"];
+  if (r.items.phon < 50) return ["別の言葉に聞こえました", "お手本を聞いて、強く読む場所（光っているバー）から真似してみよう。"];
+  if (r.items.clean < 100 && r.bestWords !== r.heard) return ["余計な言葉", "単語の前後に別の言葉が入りました。単語だけを1回で言おう。"];
+  if (r.engine === "phon" && r.detail){ const d = diagnose(r.detail); if (d) return d; }
+  if (r.items.head < 100) return ["出だしの音", "最初の音が違う音に聞こえました。口の形を作ってから言い始めよう。"];
+  if (r.items.tail < 100) return ["語尾の音", "最後の音が違って聞こえました。語尾まで息を止めずに言い切ろう。"];
+  return ["おしい", "かなり近い音です。強く読む場所（光っているバー）を意識しよう。"];
 }
 function grade(s){
   if (s >= 98) return ["PERFECT","g-top"]; if (s >= 90) return ["EXCELLENT","g-top"];
@@ -398,12 +548,33 @@ const init = () => ({
 });
 let S = init();
 
+/* ================= pronunciation dictionary (loaded once; scoring falls back to spelling until it arrives) ================= */
+let dictState = "loading";
+fetch("phonedict.txt").then(r => { if (!r.ok) throw new Error(String(r.status)); return r.text(); })
+  .then(t => { dictState = setDict(t) ? "ready" : "failed"; })
+  .catch(() => { dictState = "failed"; })
+  .finally(() => {
+    const st = document.getElementById("dictStatus"); if (st) st.textContent = dictLabel();
+    const a = document.activeElement, typing = a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA");
+    if (S.screen === "turn" && !listening && !typing) render();
+  });
+const dictLabel = () => dictState === "ready" ? `発音辞書：準備OK（${PDICT.size.toLocaleString()}語）` : dictState === "loading" ? "発音辞書：読み込み中…" : "発音辞書：読み込めませんでした（つづりで採点します）";
+
 /* ================= speech recognition: one interface, two engines =================
    - in claude.ai: the platform's dictation capability (Chrome on Android / PC)
    - standalone page: the browser's Web Speech API (Safari on iPhone/iPad, Chrome on Android, Chrome/Edge on PC) */
 const IN_CLAUDE = !!(window.claude && window.claude.use);
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let dict = null, tts = null, capsReady = false, recKind = null;
+let dict = null, tts = null, perms = null, capsReady = false, recKind = null;
+const UA = navigator.userAgent || "";
+const ENV = {
+  ios: /iPhone|iPad|iPod/.test(UA) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1),
+  android: /Android/.test(UA),
+  inApp: /Line\/|FBAN|FBAV|Instagram|MicroMessenger|Twitter|KAKAOTALK/i.test(UA),
+};
+const MIC_OK_KEY = "hatsuon-karaoke-mic-ok";
+let micChecked = (() => { try { return localStorage.getItem(MIC_OK_KEY) === "1"; } catch(e){ return false; } })();
+function rememberMic(ok){ micChecked = ok; try { ok ? localStorage.setItem(MIC_OK_KEY, "1") : localStorage.removeItem(MIC_OK_KEY); } catch(e){} }
 let listening = false, partials = [], finals = "", stopTimer = null, maxTimer = null;
 function onPart(text){ if (!listening || !text) return; partials.push(text); showHeard((finals + " " + text).trim(), false); }
 function onFin(text){
@@ -429,7 +600,7 @@ function webStart(){
       if (interim) onPart(interim);
     };
     r.onerror = e => {
-      webErr = ({"not-allowed":"not_granted","service-not-allowed":"not_granted","audio-capture":"not_granted","no-speech":"no_speech","aborted":"stopped","network":"upstream_error"})[e.error] || "upstream_error";
+      webErr = ({"not-allowed":"not_granted","service-not-allowed":"service_off","audio-capture":"no_mic","no-speech":"no_speech","aborted":"stopped","network":"upstream_error"})[e.error] || "upstream_error";
       reject({code: webErr});
     };
     r.onend = () => { webRec = null; onIdle(webErr || "stopped"); };
@@ -444,7 +615,7 @@ const recog = {
   },
 };
 (async () => {
-  if (IN_CLAUDE){ try { [dict, tts] = await Promise.all([claude.use("dictation"), claude.use("tts")]); } catch(e){} }
+  if (IN_CLAUDE){ try { [dict, tts, perms] = await Promise.all([claude.use("dictation"), claude.use("tts"), claude.use("permissions")]); } catch(e){} }
   if (dict){
     recKind = "claude";
     dict.onPartial(({text}) => onPart(text));
@@ -454,6 +625,13 @@ const recog = {
   capsReady = true;
   if (S.screen === "turn") render();
 })();
+async function micAlreadyAllowed(){
+  try {
+    if (recKind === "claude" && perms) return (await perms.state("dictation")) === "granted";
+    if (recKind === "web" && navigator.permissions && navigator.permissions.query) return (await navigator.permissions.query({name:"microphone"})).state === "granted";
+  } catch(e){}
+  return false;
+}
 
 /* ================= sound ================= */
 let ac = null;
@@ -524,17 +702,21 @@ function advance(){
 }
 
 /* ================= listening ================= */
-function micClick(){
+const BLOCKED = ["not_granted","service_off","no_mic"];
+let listenMode = "game";
+function micClick(mode){
   if (listening){ stopListening(); return; }
   audio();
+  listenMode = mode || "game";
   partials = []; finals = ""; listening = true;
   const p = recog.start();                       // must stay synchronous from the click
-  setMicUi(true); showHeard("英語で1回だけ言ってみよう…", true);
+  setMicUi(true); showHeard(listenMode === "test" ? "「hello」と言ってみよう…" : "英語で1回だけ言ってみよう…", true);
   Promise.resolve(p).catch(err => {
     if (!listening) return;
     listening = false; setMicUi(false); clearTimeout(maxTimer);
+    const code = err && err.code;
+    if (BLOCKED.includes(code)){ openHelp(code); return; }
     const m = {no_speech:"声が聞こえませんでした。もう一度どうぞ。",
-      not_granted:"マイクが許可されていません。ブラウザの設定でマイクを許可するか、下の入力欄で試せます。",
       dismissed:"もう一度ボタンを押して、マイクを許可してください。",
       unavailable:"この環境では音声認識が使えません。下の入力欄で試せます。",
       rate_limited:"少し待ってからもう一度。"}[err && err.code] || "うまく聞き取れませんでした。もう一度どうぞ。";
@@ -546,8 +728,25 @@ function stopListening(){ clearTimeout(stopTimer); clearTimeout(maxTimer); recog
 function finishAttempt(reason){
   listening = false; clearTimeout(stopTimer); clearTimeout(maxTimer); setMicUi(false);
   const text = finals.trim() || partials[partials.length - 1] || "";
+  if (BLOCKED.includes(reason)){ openHelp(reason); return; }
+  if (listenMode === "test"){ testDone(text, reason); return; }
   if (!text && reason && !["stopped","viewer_stopped"].includes(reason)){ showHeard("音声認識が止まりました。もう一度どうぞ。", true); return; }
   submitHeard(text);
+}
+function testDone(text, reason){
+  if (S.screen !== "micCheck") return;
+  if (!text && reason && !["stopped","viewer_stopped","no_speech"].includes(reason)){ showHeard("うまく聞き取れませんでした。もう一度押してください。", true); return; }
+  rememberMic(true); S.micHeard = text || "";
+  render();
+}
+function openHelp(code){
+  rememberMic(false);
+  S.helpCode = code; S.helpFrom = (S.screen === "micHelp") ? S.helpFrom : S.screen; S.screen = "micHelp"; render();
+}
+function goStart(){
+  audio();
+  if (!recKind || micChecked){ startGame(); return; }
+  micAlreadyAllowed().then(ok => { if (ok){ rememberMic(true); startGame(); } else { S.micHeard = null; S.screen = "micCheck"; render(); } });
 }
 function submitHeard(text){
   if (S.screen !== "turn") return;
@@ -556,7 +755,7 @@ function submitHeard(text){
 function setMicUi(on){
   const b = document.getElementById("micBtn"); if (!b) return;
   b.classList.toggle("on", on);
-  b.querySelector(".t").textContent = on ? "聞いています…（タップで終了）" : "マイクで発音する";
+  b.querySelector(".t").textContent = on ? "聞いています…（タップで終了）" : (b.dataset.label || "マイクで発音する");
 }
 function showHeard(text, dim){ const el = document.getElementById("heard"); if (!el) return; el.textContent = text; el.classList.toggle("dim", !!dim); }
 function speakModel(slow){
@@ -626,13 +825,23 @@ const topBar = tag => `<div class="bar"><div class="logo"><b>発音カラオケ<
 const ph = (en, ja) => `<div class="panel-h">${en}${ja ? ` <em>${ja}</em>` : ""}</div>`;
 
 function barsHtml(item){
-  const [en, , hint] = item; let parts;
-  if (hint && hint.includes("-") || (hint && /[A-Z]/.test(hint))){
-    parts = hint.split("-").filter(Boolean).map(p => ({t:p, st:/[A-Z]/.test(p) && p === p.toUpperCase()}));
-  } else {
-    const n = Math.min(8, Math.max(1, syl(en))); parts = Array.from({length:n}, () => ({t:"", st:false}));
-  }
+  const [en, , hint] = item;
+  const hp = hint && (hint.includes("-") || /[A-Z]/.test(hint)) ? hint.split("-").filter(Boolean).map(p => ({t:p, st:/[A-Z]/.test(p) && p === p.toUpperCase()})) : null;
+  const v = phrasePhones(en), d = v ? v[0].filter(x => isV(x.p)) : null;
+  let parts;
+  if (d && d.length) parts = d.map((x, i) => ({st:x.st === 1, t:hp && hp.length === d.length ? hp[i].t : ""}));
+  else if (hp) parts = hp;
+  else { const n = Math.min(8, Math.max(1, syl(en))); parts = Array.from({length:n}, () => ({t:"", st:false})); }
   return `<div class="bars" aria-label="音節の目安 ${parts.length}つ">${parts.map(p => `<div class="${p.st ? "st" : ""}"><i></i><small>${esc(p.t)}</small></div>`).join("")}</div>`;
+}
+function ipaHtml(phs, per){
+  const k = stressAt(phs); let out = "";
+  phs.forEach((x, i) => {
+    if (i === k) out += "ˈ";
+    const sym = esc(ipa1(x));
+    out += per ? `<span class="${per[i] === 0 ? "ok" : per[i] <= .5 ? "near" : "ng"}">${sym}</span>` : sym;
+  });
+  return "/" + out + "/";
 }
 function wordHtml(en, mask){
   if (!mask) return esc(en);
@@ -690,7 +899,8 @@ function viewSetup(){
     ${S.mode === "mission" && S.players.length < 3 ? `<p class="warn">2人のときは「1人1枠」の制限なしで遊びます。</p>` : ""}
   </section>
   <button class="go" id="startBtn" ${n ? "" : "disabled"}>${n ? "スタート" : "単語が入っていません"}</button>
-  <p class="note">採点のしくみ：音声認識が聞き取った英語を、お題と6項目で比べて点数にします。同じ聞き取り結果なら必ず同じ点になります。音そのものを精密に測る採点ではなく、「英語として通じたか」の目安です。</p>
+  <p class="note">採点のしくみ：音声認識が聞き取った英語を発音辞書で音素（発音記号）に直し、お題の音素と1音ずつ比べて6項目で点数にします。L と R、th と s のように日本人が混同しやすい音は「近い音」として扱い、どの音がずれたかを表示します。同じ聞き取り結果なら必ず同じ点です。声そのものの波形を測る採点ではありません。</p>
+  <p class="note" id="dictStatus">${dictLabel()}</p>
   <p class="note">対応：iPhone・iPad は Safari、Android は Chrome、パソコンは Chrome か Edge。1回のゲームは同じ端末で回すと公平です。</p>`;
 }
 
@@ -725,13 +935,14 @@ function viewTurn(){
   <div class="who"><b><i>${esc(S.players[p])}</i> の番</b><span class="mono">${S.mode === "battle" ? `ROUND ${roundNo}/${S.rounds}` : `TURN ${S.turn + 1}/${S.maxTurns}`}</span></div>
   <section class="telop">
     <div class="word ${en.includes(" ") ? "phrase" : ""}">${esc(en)}</div>
+    ${(() => { const v = phrasePhones(en); return v ? `<div class="ipa">${ipaHtml(v[0])}</div>` : ""; })()}
     ${ja ? `<div class="meaning">${esc(ja)}</div>` : ""}
     ${barsHtml(S.current)}
     ${tip ? `<div class="tip">${esc(tip)}</div>` : ""}
   </section>
   <div class="two-btn"><button class="sub" id="model">お手本を聞く</button><button class="sub" id="modelSlow">ゆっくり聞く</button></div>
   <div class="heard dim" id="heard">${capsReady ? (micOk ? "ボタンを押して、1回だけ発音しよう" : "音声認識が使えない環境です") : "準備中…"}</div>
-  ${micOk ? `<button class="go mic" id="micBtn"><span class="dot"></span><span class="t">マイクで発音する</span></button>` : ""}
+  ${micOk ? `<button class="go mic" id="micBtn" data-label="マイクで発音する"><span class="dot"></span><span class="t">マイクで発音する</span></button>` : ""}
   ${capsReady && !micOk ? `<p class="warn">${IN_CLAUDE ? "この画面では音声認識が使えません。iPhone・iPad は配布用ページを Safari で、Android は Chrome で開いてください。" : "このブラウザは音声認識に対応していません。iPhone・iPad は Safari、Android は Chrome で開いてください。"} 試すだけなら、下に英語を入力して採点できます。</p>` : ""}
   ${capsReady ? `<form class="typed" id="typedForm"><input id="typedIn" placeholder="${micOk ? "マイクが使えないときは入力" : "例：vegitable"}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="聞き取られた英語を入力"><button class="sub" type="submit">採点</button></form>` : ""}
   ${S.mode === "mission" ? `<section class="panel">${ph("MISSION", "90・80・70点台を1人1枠ずつ")}${boardHtml()}<p class="note">90点台の枠は100点も含みます。80点台・70点台は、わざと少し崩して狙おう。</p></section>`
@@ -754,8 +965,13 @@ function viewReveal(){
   </div>
   <section class="panel">${ph("ANALYSIS", "聞き取り結果の分析")}
     <div class="telop" style="padding:12px">
+      ${r.engine === "phon" ? `
+      <div class="word ${S.current[0].includes(" ") ? "phrase" : ""}" style="font-size:clamp(22px,6vw,30px)">${esc(S.current[0])}</div>
+      <div class="ipa big">${ipaHtml(r.detail.t, r.detail.per)}</div>
+      <div class="heardrow">聞こえた英語：<b>${esc(r.heard)}</b> <span class="ipa">${ipaHtml(r.detail.h)}</span></div>
+      <div class="legend"><span class="c">水色</span>＝一致　<span class="y">黄色</span>＝近い音　<span class="m">赤</span>＝違う音・抜けた音</div>` : `
       <div class="word ${S.current[0].includes(" ") ? "phrase" : ""}" style="font-size:clamp(24px,7vw,34px)">${wordHtml(S.current[0], r.mask)}</div>
-      <div class="heardrow">聞こえた英語：<b>${r.heard ? esc(r.heard) : "（なし）"}</b></div>
+      <div class="heardrow">聞こえた英語：<b>${r.heard ? esc(r.heard) : "（なし）"}</b></div>`}
     </div>
     <div class="analysis">
       ${radarSvg(r.items)}
@@ -783,10 +999,67 @@ function viewResult(){
   <div class="two-btn"><button class="go" id="againBtn">もう一回</button><button class="sub" id="homeBtn">設定にもどる</button></div>`;
 }
 
+function viewMicCheck(){
+  const ok = S.micHeard !== null && S.micHeard !== undefined;
+  const host = (location.host || "このページ").replace(/^www\./, "");
+  return `${topBar("MIC CHECK")}
+  <section class="panel">${ph("MICROPHONE", "最初にマイクの準備")}
+    <p class="h-sub">このゲームは、マイクで発音を聞き取って採点します。</p>
+    ${ok ? `<p class="ok-msg">マイクの準備OK！${S.micHeard ? `「${esc(S.micHeard)}」が聞こえました` : ""}</p>
+      <button class="go" id="startAfterCheck">ゲームを始める</button>`
+    : `<p class="note">下のボタンを押すと、次のような確認が出ます。<b style="color:var(--yellow)">「許可」</b>を押してください。${ENV.ios ? "iPhone では「音声認識」の確認が続けて出ることがあります。そちらも許可してください。" : ""}</p>
+      <div class="dialog-mock" aria-hidden="true">${esc(IN_CLAUDE ? "このアーティファクト" : host)} がマイクの使用を求めています<div class="btns"><span>許可しない</span><span class="yes">許可</span></div></div>
+      <div class="dialog-cap">↑ 右の「許可」を押す</div>
+      <div class="heard dim" id="heard">ボタンを押して「hello」と言ってみよう</div>
+      <button class="go mic" id="micBtn" data-label="マイクを許可して試す"><span class="dot"></span><span class="t">マイクを許可して試す</span></button>`}
+  </section>
+  <button class="sub" id="skipMic">マイクを使わずに始める（文字入力で採点）</button>`;
+}
+function helpSteps(code){
+  const reload = `<li>終わったら下の<b>「再読み込み」</b>を押し、もう一度マイクのボタンを押す</li>`;
+  if (ENV.inApp) return `<p class="h-sub">LINE などのアプリの中で開いています</p>
+    <ol class="steps"><li>アプリの中のブラウザでは、マイクが使えません</li>
+    <li>画面の右上か右下のメニュー（「…」や共有のマーク）から<b>「Safariで開く」</b>（Android は<b>「ブラウザで開く」</b>）を選ぶ</li>
+    <li>見つからないときは、下の<b>「URLをコピー」</b>を押して、Safari（Android は Chrome）のアドレス欄に貼り付ける</li></ol>`;
+  if (IN_CLAUDE) return `<ol class="steps"><li>下の<b>「許可の設定を開く」</b>を押す</li><li><b>「音声入力（ディクテーション）」</b>をオンにする</li><li>閉じたら、もう一度マイクのボタンを押す</li></ol>`;
+  if (code === "no_mic") return `<ol class="steps"><li>通話やビデオ会議など、マイクを使っているアプリを閉じる</li><li>イヤホンをつけている場合は、一度抜いてからつけ直す</li>${reload}</ol>`;
+  if (ENV.ios && code === "service_off") return `<p class="h-sub">iPhone の「音声入力」をオンにする</p>
+    <ol class="steps"><li>ホーム画面の<b>「設定」</b>アプリを開く</li><li><b>「一般」</b>→<b>「キーボード」</b></li><li><b>「音声入力」</b>をオンにする</li><li>このページにもどって<b>「もう一度試す」</b></li></ol>
+    <p class="note">学校で配られた端末で「音声入力」が出てこない場合は、管理者の設定で止められている可能性があります。</p>`;
+  if (ENV.ios) return `<p class="h-sub">方法1：このページだけ許可する（いちばん早い）</p>
+    <ol class="steps"><li>アドレス欄の左の<b>「ぁあ」</b>（またはページ設定のマーク）を押す</li><li><b>「Webサイトの設定」</b>→<b>「マイク」</b>を<b>「許可」</b>にする</li>${reload}</ol>
+    <p class="h-sub">方法2：Safari 全体の設定を見る</p>
+    <ol class="steps"><li><b>「設定」</b>アプリ →<b>「アプリ」</b>→<b>「Safari」</b>（古い iPhone は「設定」→「Safari」）</li><li>下の方の<b>「マイク」</b>を<b>「確認」</b>か<b>「許可」</b>にする</li><li>あわせて<b>「設定」→「一般」→「キーボード」→「音声入力」</b>がオンか確認</li></ol>`;
+  if (ENV.android) return `<p class="h-sub">方法1：このページだけ許可する（いちばん早い）</p>
+    <ol class="steps"><li>アドレス欄の左のマーク（<b>調整のマーク</b>や鍵）を押す</li><li><b>「権限」</b>→<b>「マイク」</b>をオンにする（または<b>「許可」</b>）</li>${reload}</ol>
+    <p class="h-sub">方法2：Chrome の設定から</p>
+    <ol class="steps"><li>Chrome 右上の<b>「⋮」</b>→<b>「設定」</b>→<b>「サイトの設定」</b>→<b>「マイク」</b></li><li>このサイトが「ブロック」に入っていたら、押して<b>「許可」</b>にする</li></ol>
+    <p class="h-sub">方法3：端末の設定から</p>
+    <ol class="steps"><li>端末の<b>「設定」</b>→<b>「アプリ」</b>→<b>「Chrome」</b>→<b>「権限」</b>→<b>「マイク」</b></li><li><b>「アプリの使用中のみ許可」</b>にする</li></ol>`;
+  return `<ol class="steps"><li>アドレス欄の左のマーク（鍵や調整のマーク）を押す</li><li><b>「マイク」</b>を<b>「許可」</b>にする</li>${reload}</ol>
+    <p class="note">Windows でうまくいかないときは、Windows の「設定」→「プライバシーとセキュリティ」→「マイク」で、ブラウザのマイクの使用がオンか確認してください。</p>`;
+}
+function viewMicHelp(){
+  const reason = ENV.inApp ? "このアプリの中ではマイクが使えません。" : ({not_granted:"マイクの使用が許可されていません。", service_off:"端末の音声入力（音声認識）がオフになっています。", no_mic:"マイクが見つからないか、ほかのアプリが使っています。"})[S.helpCode] || "マイクが使えません。";
+  return `${topBar("MIC HELP")}
+  <section class="panel">${ph("MICROPHONE", "マイクを使えるようにする")}
+    <p class="reason">${reason}</p>
+    ${helpSteps(S.helpCode)}
+    <p class="note">メニューの名前や場所は、機種やバージョンによって少し違います。</p>
+  </section>
+  ${IN_CLAUDE ? `<button class="go" id="openPerms">許可の設定を開く</button><p class="note" id="permsMsg"></p>` : ""}
+  ${ENV.inApp ? `<button class="go" id="copyUrl">URLをコピー</button><p class="note" id="copyUrlMsg">${esc(location.href)}</p>` : ""}
+  <div class="two-btn">
+    ${IN_CLAUDE || ENV.inApp ? `<button class="sub" id="retryMic">もう一度試す</button>` : `<button class="go" id="reloadBtn">再読み込み</button>`}
+    <button class="sub" id="helpBack">マイクなしで続ける</button>
+  </div>
+  ${!IN_CLAUDE && !ENV.inApp ? `<button class="sub" id="retryMic">再読み込みせずに、もう一度試す</button>` : ""}`;
+}
+
 /* ================= render + events ================= */
 const app = document.getElementById("app");
 function render(){
-  const v = {setup:viewSetup, editor:viewEditor, turn:viewTurn, reveal:viewReveal, result:viewResult}[S.screen] || viewSetup;
+  const v = {setup:viewSetup, editor:viewEditor, turn:viewTurn, reveal:viewReveal, result:viewResult, micCheck:viewMicCheck, micHelp:viewMicHelp}[S.screen] || viewSetup;
   app.innerHTML = v();
   if (S.screen === "editor") updatePreview();
   if (S.screen === "result" && (S.mode === "battle" || missionDone())){ fanfare(95); confetti(200); }
@@ -822,8 +1095,28 @@ app.addEventListener("click", e => {
     const done = ok => { msg.textContent = ok ? "コピーしました。別の端末の「リストを作る」に貼り付けてください。" : "選択しました。長押しでコピーしてください。"; };
     try { navigator.clipboard.writeText(ta.value).then(() => done(true), () => { ta.select(); done(false); }); } catch(err){ ta.select(); done(false); }
   }
-  else if (t.id === "startBtn"){ audio(); startGame(); }
-  else if (t.id === "micBtn") micClick();
+  else if (t.id === "startBtn") goStart();
+  else if (t.id === "micBtn") micClick(S.screen === "micCheck" ? "test" : "game");
+  else if (t.id === "startAfterCheck" || t.id === "skipMic") startGame();
+  else if (t.id === "helpBack"){ S.screen = S.helpFrom === "micCheck" ? "setup" : (S.helpFrom || "setup"); render(); }
+  else if (t.id === "retryMic"){
+    const back = S.helpFrom || "setup"; S.screen = back; render();
+    if (back === "turn" || back === "micCheck") micClick(back === "micCheck" ? "test" : "game");   // same tap, so the browser may ask again
+  }
+  else if (t.id === "reloadBtn"){
+    try { sessionStorage.setItem("hatsuon-karaoke-resume", JSON.stringify({...S, screen:S.helpFrom || "setup"})); } catch(err){}
+    location.reload();
+  }
+  else if (t.id === "openPerms"){
+    const msg = document.getElementById("permsMsg");
+    if (!perms){ msg.textContent = "画面右上のメニューから「権限」を開いて、音声入力をオンにしてください。"; return; }
+    perms.manage().then(() => perms.state("dictation")).then(st => { msg.textContent = st === "granted" ? "オンになりました。「もう一度試す」を押してください。" : "まだオンになっていません。"; })
+      .catch(() => { msg.textContent = "設定を開けませんでした。画面右上のメニューから「権限」を開いて、音声入力をオンにしてください。"; });
+  }
+  else if (t.id === "copyUrl"){
+    const msg = document.getElementById("copyUrlMsg");
+    try { navigator.clipboard.writeText(location.href).then(() => { msg.textContent = "コピーしました。Safari / Chrome のアドレス欄に貼り付けてください。"; }, () => {}); } catch(err){}
+  }
   else if (t.id === "model") speakModel(false);
   else if (t.id === "modelSlow") speakModel(true);
   else if (t.id === "nextBtn") advance();
@@ -845,6 +1138,8 @@ app.addEventListener("submit", e => {
 if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => ({S}));
 function start(data){
   if (data && data.S){ S = Object.assign(init(), data.S); }
+  else { try { const r = sessionStorage.getItem("hatsuon-karaoke-resume"); if (r){ sessionStorage.removeItem("hatsuon-karaoke-resume"); S = Object.assign(init(), JSON.parse(r)); } } catch(e){} }
+  if (S.screen === "micHelp") S.screen = S.helpFrom || "setup";
   if (S.screen === "reveal") advance(); else render();
 }
 if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start);
